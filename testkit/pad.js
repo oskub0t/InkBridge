@@ -1,11 +1,11 @@
 import {
   $, queue, RTC_CONFIG, waitForCandidates, packDescription, unpackDescription, candidateKinds, candidatesOf,
-  drawQR, startScanner, describePath, pct, ms, encodePoint, fit, Ink, DOWN, MOVE, UP,
+  drawQR, startScanner, describePath, diagnose, Timeline, pct, ms, encodePoint, fit, Ink, DOWN, MOVE, UP,
 } from './lib.js';
 
 const st = {
   rtc: 'not paired', path: '-', dcRtt: [], sent: 0, penSeen: false, maxPressure: 0,
-  moves: 0, drawMs: 0, video: null, localKinds: '-', camDuringGather: false,
+  moves: 0, drawMs: 0, video: null, localKinds: '-', camDuringGather: false, diag: '-',
 };
 const coalesced = typeof PointerEvent !== 'undefined' && 'getCoalescedEvents' in PointerEvent.prototype;
 
@@ -19,12 +19,13 @@ $('#video').addEventListener('resize', () => {
   if (v.videoWidth) { aspect = v.videoWidth / v.videoHeight; layout(); }
 });
 
-let pc = null, inkDc = null, ctl = null, stopCam = null, handled = false, seq = 0;
+const tl = new Timeline();
+let pc = null, inkDc = null, ctl = null, cam = null, handled = false, seq = 0;
 const q = queue();
 
-const show = (id) => { for (const s of ['pair', 'scanner', 'answer']) $(`#${s}`).hidden = s !== id; };
+const show = (id) => { for (const s of ['pair', 'answer']) $(`#${s}`).hidden = s !== id; };
 const say = (text, cls = 'dim') => { $('#pairmsg').textContent = text; $('#pairmsg').className = cls; };
-const stopCamera = () => { if (stopCam) stopCam(); stopCam = null; };
+const stopCamera = () => { if (cam) cam.stop(); cam = null; };
 
 function closePeer() {
   if (pc) pc.close();
@@ -33,40 +34,58 @@ function closePeer() {
 
 // ---- Pairing ---------------------------------------------------------------------------
 
-$('#scan').onclick = async () => {
+// Pairing order matters behind a firewall that drops unsolicited incoming packets: we show our
+// code first and send nothing until we have the laptop's answer. The laptop starts sending to us as
+// soon as it has read our code, which opens its firewall for our replies.
+$('#scan').onclick = () => q(startPairing);
+
+async function startPairing() {
   handled = false;
   stopCamera();
+  closePeer();
+  $('#answercap').textContent = 'Preparing...';
+  show('answer');
+  // Back camera on first: Safari reveals real LAN addresses only to pages using the camera. It keeps
+  // reading in the background, so turning the iPad around reads the laptop's code.
   try {
-    stopCam = await startScanner($('#cam'), onScan, 'environment');
-    show('scanner');
+    cam = await startScanner($('#cam'), onScan, 'environment');
   } catch (e) {
+    show('pair');
     say(`Camera unavailable (${e.name}). Allow camera access for this page in Safari and try again.`, 'bad');
+    return;
   }
-};
+  const me = (pc = new RTCPeerConnection(RTC_CONFIG));
+  tl.start();
+  tl.watch(me);
+  setupPeer(me);
+  // We open the channels, so the first offer already covers them.
+  inkDc = me.createDataChannel('ink', { ordered: false, maxRetransmits: 0 }); // late points are useless
+  inkDc.binaryType = 'arraybuffer';
+  wireControl(me, me.createDataChannel('ctl'));
+  await me.setLocalDescription();
+  await waitForCandidates(me);
+  if (me !== pc) return;
+  st.camDuringGather = !!cam;
+  const sdp = me.localDescription.sdp;
+  st.localKinds = candidateKinds(candidatesOf(sdp));
+  drawQR($('#qr'), packDescription(sdp, 'offer'));
+  $('#answercap').textContent = 'Hold this screen up to the laptop webcam. When the laptop shows a code, turn the iPad around.';
+  st.rtc = 'waiting for the laptop';
+  render();
+}
 
 function onScan(text) {
-  if (handled) return;
+  if (handled || !pc) return;
   let d = null;
   try { d = unpackDescription(text); } catch { /* not ours or damaged; keep scanning */ }
-  if (!d || d.type !== 'offer') return;
+  if (!d || d.type !== 'answer') return;
   handled = true;
+  cam && cam.stopReading(); // camera itself stays on until connected
   q(async () => {
-    closePeer();
-    const me = (pc = new RTCPeerConnection(RTC_CONFIG));
-    setupPeer(me);
-    await me.setRemoteDescription({ type: 'offer', sdp: d.sdp });
-    await me.setLocalDescription();
-    // Keep the camera on while gathering: Safari reveals real LAN addresses only to pages using it.
-    await waitForCandidates(me);
-    st.camDuringGather = !!stopCam;
-    stopCamera();
-    const sdp = me.localDescription.sdp;
-    st.localKinds = candidateKinds(candidatesOf(sdp));
-    const code = packDescription(sdp, 'answer');
-    drawQR($('#qr'), code);
-    $('#answercap').textContent = `Hold this screen up to the laptop webcam. (${st.localKinds})`;
-    show('answer');
-    st.rtc = 'waiting for the laptop to scan';
+    tl.add('scanned');
+    await pc.setRemoteDescription({ type: 'answer', sdp: d.sdp });
+    st.rtc = pc.connectionState;
+    $('#answercap').textContent = 'Got the laptop code. Connecting...';
     render();
   });
 }
@@ -76,31 +95,29 @@ function setupPeer(me) {
   me.onconnectionstatechange = () => {
     if (me !== pc) return;
     st.rtc = me.connectionState;
-    if (me.connectionState === 'connected') show(null);
+    if (me.connectionState === 'connected') { stopCamera(); show(null); }
     if (me.connectionState === 'failed') {
+      stopCamera();
       show('pair');
       say('Connection failed: the devices could not reach each other directly. Copy the report on the laptop.', 'bad');
     }
     render();
   };
-  me.ondatachannel = (e) => {
-    const ch = e.channel;
-    if (ch.label === 'ink') { ch.binaryType = 'arraybuffer'; inkDc = ch; }
-    if (ch.label === 'ctl') {
-      ctl = ch;
-      ch.onmessage = (ev) => {
-        const m = JSON.parse(ev.data);
-        if (m.type === 'pong') keep(st.dcRtt, performance.now() - m.t);
-        else if (m.type === 'clear') ink.clear();
-        else if (m.type === 'offer') q(async () => {
-          await me.setRemoteDescription({ type: 'offer', sdp: m.sdp });
-          await me.setLocalDescription();
-          ch.send(JSON.stringify({ type: 'answer', sdp: me.localDescription.sdp }));
-        });
-      };
-    }
-  };
   me.ontrack = (e) => { $('#video').srcObject = e.streams[0] || new MediaStream([e.track]); };
+}
+
+function wireControl(me, ch) {
+  ctl = ch;
+  ch.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'pong') keep(st.dcRtt, performance.now() - m.t);
+    else if (m.type === 'clear') ink.clear();
+    else if (m.type === 'offer') q(async () => { // the laptop adds the screen preview
+      await me.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+      await me.setLocalDescription();
+      ch.send(JSON.stringify({ type: 'answer', sdp: me.localDescription.sdp }));
+    });
+  };
 }
 
 function keep(arr, v) { arr.push(v); if (arr.length > 200) arr.shift(); }
@@ -169,6 +186,9 @@ setInterval(() => {
 
 setInterval(async () => {
   st.path = await describePath(pc);
+  st.diag = await diagnose(pc);
+  $('#answerdiag').textContent = `${st.diag}\n${tl}`;
+  $('#faildiag').textContent = pc ? `${st.diag}\n${tl}` : '';
   st.video = null;
   if (pc) {
     (await pc.getStats()).forEach((s) => {
@@ -181,7 +201,7 @@ setInterval(async () => {
     const sum = (a) => ({ med: pct(a, 50), p95: pct(a, 95), n: a.length });
     ctl.send(JSON.stringify({
       type: 'padstats', ua: navigator.userAgent, dc: sum(st.dcRtt), path: st.path,
-      sent: st.sent, penSeen: st.penSeen, maxPressure: st.maxPressure, coalesced, secure: isSecureContext,
+      timeline: String(tl), sent: st.sent, penSeen: st.penSeen, maxPressure: st.maxPressure, coalesced, secure: isSecureContext,
       rateHz: st.drawMs > 0 ? Math.round((st.moves * 1000) / st.drawMs) : 0, video: st.video,
     }));
   }
@@ -195,6 +215,8 @@ function render() {
     ['WebRTC', st.rtc],
     ['My addresses', `${st.localKinds} (camera on: ${st.camDuringGather ? 'yes' : 'no'})`],
     ['Path', st.path],
+    ['Details', st.diag],
+    ['Timeline', String(tl)],
     ['Round trip', `${ms(pct(st.dcRtt, 50))} median, ${ms(pct(st.dcRtt, 95))} p95`],
     ['Points sent', st.sent],
     ['Pencil', st.penSeen ? `seen, max pressure ${st.maxPressure.toFixed(2)}` : 'not seen yet'],

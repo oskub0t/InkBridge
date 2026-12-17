@@ -36,7 +36,8 @@ time, so it is visible when presenting (for example PowerPoint) in a Teams meeti
 |---|---|
 | v1: an unsigned portable exe runs | ✅ yes |
 | v1: the iPad can connect *into* the laptop | ❌ no. A managed firewall setting blocks all incoming connections, and the user cannot allow them |
-| v2: webcam QR pairing, WebRTC without any incoming connection, Pencil over HTTPS | pending |
+| v2: webcam QR pairing works both ways (laptop read the iPad code 3.4 s after showing its own) | ✅ yes |
+| v2: WebRTC link | ❌ the network path came up, then the encryption handshake stalled and the link failed. Edge and Safari both offered real IP addresses. Cause unknown; v2.2 swaps the pairing order, keeps cameras on until connected, and adds diagnostics |
 
 Consequence: **nothing on the laptop may listen for connections.** Every connection must start from
 the laptop, or be a WebRTC link, where the laptop's own outgoing packets let the replies in.
@@ -83,6 +84,10 @@ and no incoming connections, the only channel from the iPad to the laptop is the
 - **Video later:** the preview video is negotiated afterwards over the open data channel.
 - **Authenticated by proximity:** the codes travel screen-to-camera, so an attacker on the network
   cannot swap the fingerprints. The encrypted link is authenticated without any extra key.
+- **Order: the iPad offers, the laptop answers.** The laptop's firewall drops unsolicited incoming
+  packets, so the laptop should be the first to send. The iPad shows its code and stays silent; the
+  laptop reads it and immediately starts sending, which opens its firewall for the iPad's replies.
+  The laptop is then also the DTLS client.
 - **Real addresses while the camera runs:** browsers reveal real LAN addresses instead of `.local`
   mDNS names to pages using the camera, and both sides use their camera during pairing anyway. That
   avoids depending on multicast, which office networks often block. mDNS names are still encoded as

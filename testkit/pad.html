@@ -23,21 +23,22 @@
 
 <div class="screen" id="pair">
   <div class="card">
-    <h1>InkBridge test kit <span class="dim">v2 · iPad</span></h1>
+    <h1>InkBridge test kit <span class="dim">v2.2 · iPad</span></h1>
     <p>On the laptop, open the test kit and click <b>Start pairing</b>. Then:</p>
-    <p><button id="scan" class="big">Scan laptop code</button></p>
+    <p><button id="scan" class="big">Start pairing</button></p>
+    <p class="dim small">This iPad shows a code for the laptop webcam. Then turn the iPad around so its
+      back camera reads the code on the laptop screen.</p>
     <p id="pairmsg" class="dim"></p>
+    <pre class="diag light" id="faildiag"></pre>
   </div>
 </div>
 
-<div class="screen" id="scanner" hidden>
-  <video id="cam" class="fullcam" autoplay muted playsinline></video>
-  <div class="caption">Point the camera at the big code on the laptop screen.</div>
-</div>
 
 <div class="screen white" id="answer" hidden>
   <canvas id="qr" class="qrcanvas"></canvas>
   <div class="caption dark" id="answercap">Hold this screen up to the laptop webcam.</div>
+  <pre class="diag" id="answerdiag"></pre>
+  <video id="cam" class="thumb" autoplay muted playsinline></video>
 </div>
 
 <div class="status" id="status">Not connected</div>

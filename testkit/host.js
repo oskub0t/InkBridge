@@ -1,6 +1,6 @@
 import {
   $, queue, RTC_CONFIG, waitForCandidates, packDescription, unpackDescription, candidateKinds, candidatesOf,
-  drawQR, startScanner, describePath, pct, ms, decodePoint, fit, Ink,
+  drawQR, startScanner, describePath, diagnose, Timeline, pct, ms, decodePoint, fit, Ink,
 } from './lib.js';
 
 const padUrl = new URL('pad.html', location.href).href;
@@ -11,13 +11,14 @@ const layout = () => { fit($('#surface'), $('#stage'), aspect); ink.resize(); };
 addEventListener('resize', layout);
 layout();
 
-let st, pc = null, ctl = null, stopCam = null, answered = false, initialDone = false, stream = null;
+const tl = new Timeline();
+let st, pc = null, ctl = null, cam = null, answered = false, initialDone = false, stream = null;
 const q = queue();
 
 function freshState() {
   st = {
     webcam: 'not tested', camDuringGather: false, localKinds: '-', remoteKinds: '-', scanSec: NaN,
-    rtc: 'not started', scannedAt: 0, connectMs: NaN, path: '-', inkCount: 0, inkRate: 0,
+    rtc: 'not started', scannedAt: 0, connectMs: NaN, path: '-', lastPath: '-', diag: '-', answerSetup: '-', inkCount: 0, inkRate: 0,
     capture: st?.capture || 'not tested', captureInfo: st?.captureInfo || '', pad: null, shownAt: 0,
   };
 }
@@ -26,7 +27,7 @@ freshState();
 const say = (text, cls = 'dim') => { $('#pairmsg').textContent = text; $('#pairmsg').className = cls; };
 const showQR = (text, caption) => { drawQR($('#qr'), text); $('#qrcap').textContent = caption; $('#qrbox').hidden = false; };
 const hideQR = () => { $('#qrbox').hidden = true; };
-const stopCamera = () => { if (stopCam) stopCam(); stopCam = null; $('#cam').hidden = true; };
+const stopCamera = () => { if (cam) cam.stop(); cam = null; $('#cam').hidden = true; };
 
 $('#link').onclick = () => showQR(padUrl, 'First time: scan with the iPad Camera app to open the test kit');
 $('#start').onclick = () => q(startPairing);
@@ -41,50 +42,58 @@ function reset() {
   $('#share').disabled = true;
 }
 
+// Pairing order matters behind a firewall that drops unsolicited incoming packets:
+// the iPad shows its code first and sends nothing until it has our answer. We read it, answer,
+// and start sending to the iPad at once, which opens the firewall for its replies. By the time
+// the iPad has read our answer, the path is already open.
 async function startPairing() {
   reset();
   say('Starting the webcam...');
-  // Camera first: browsers reveal real LAN addresses (not just mDNS names) to pages with camera access.
   try {
-    stopCam = await startScanner($('#cam'), onScan, 'user');
+    cam = await startScanner($('#cam'), onScan, 'user');
     $('#cam').hidden = false;
     st.webcam = 'allowed';
+    st.rtc = 'waiting for the iPad code';
+    st.shownAt = performance.now();
+    say('Hold the iPad code up to the webcam.', 'warn');
   } catch (e) {
     st.webcam = `failed: ${e.name}`;
-    say(`Webcam unavailable (${e.name}). Is it blocked by policy, or in use by Teams? Pairing cannot finish without it.`, 'bad');
+    say(`Webcam unavailable (${e.name}). Is it blocked by policy, or in use by Teams? Pairing cannot work without it.`, 'bad');
   }
-  const me = (pc = new RTCPeerConnection(RTC_CONFIG));
-  setupPeer(me);
-  await me.setLocalDescription();
-  await waitForCandidates(me);
-  if (me !== pc) return;
-  st.camDuringGather = !!stopCam;
-  const sdp = me.localDescription.sdp;
-  st.localKinds = candidateKinds(candidatesOf(sdp));
-  const code = packDescription(sdp, 'offer');
-  showQR(code, `Scan this in the iPad test kit (${code.length} characters)`);
-  st.shownAt = performance.now();
-  st.rtc = 'waiting for the iPad code';
-  if (stopCam) say('Waiting: hold the iPad code up to the webcam.', 'warn');
   render();
 }
 
 function onScan(text) {
-  if (answered || !pc) return;
+  if (answered || pc) return;
   let d = null;
   try { d = unpackDescription(text); } catch { /* not ours or damaged; keep scanning */ }
-  if (!d || d.type !== 'answer') return;
+  if (!d || d.type !== 'offer') return;
   answered = true;
+  // Stop decoding but keep the camera on while gathering and until connected: browsers reveal
+  // real LAN addresses only to pages using the camera.
+  cam && cam.stopReading();
   q(async () => {
     st.scanSec = (performance.now() - st.shownAt) / 1000;
     st.remoteKinds = candidateKinds(d.cands);
-    stopCamera();
-    hideQR();
-    await pc.setRemoteDescription({ type: 'answer', sdp: d.sdp });
+    const me = (pc = new RTCPeerConnection(RTC_CONFIG));
+    tl.start();
+    tl.add('scanned');
+    tl.watch(me);
+    setupPeer(me);
+    await me.setRemoteDescription({ type: 'offer', sdp: d.sdp });
+    await me.setLocalDescription();
+    await waitForCandidates(me);
+    if (me !== pc) return;
     initialDone = true;
+    st.camDuringGather = !!cam;
+    const sdp = me.localDescription.sdp;
+    st.localKinds = candidateKinds(candidatesOf(sdp));
+    st.answerSetup = (sdp.match(/a=setup:(\w+)/) || [])[1] || '?';
+    const code = packDescription(sdp, 'answer');
+    showQR(code, 'Now turn the iPad around: its back camera reads this code');
     st.scannedAt = performance.now();
-    st.rtc = 'connecting';
-    say('Got the iPad code. Connecting...', 'warn');
+    st.rtc = me.connectionState;
+    say('Got the iPad code. Now let the iPad back camera see the code on this screen.', 'warn');
     render();
   });
 }
@@ -96,9 +105,12 @@ function setupPeer(me) {
     if (me.connectionState === 'connected') {
       if (Number.isNaN(st.connectMs)) st.connectMs = performance.now() - st.scannedAt;
       say('Connected.', 'ok');
+      hideQR();
       $('#share').disabled = false;
+      stopCamera();
     }
     if (me.connectionState === 'failed') {
+      stopCamera();
       say('Connection failed: the devices could not reach each other directly. Copy the report.', 'bad');
     }
     render();
@@ -110,24 +122,28 @@ function setupPeer(me) {
     ctl.send(JSON.stringify({ type: 'offer', sdp: me.localDescription.sdp }));
   });
 
-  // Ink: unordered and no retransmits. A late point is useless, a lost one is barely visible.
-  const inkDc = me.createDataChannel('ink', { ordered: false, maxRetransmits: 0 });
-  inkDc.binaryType = 'arraybuffer';
-  inkDc.onmessage = (e) => {
-    const p = decodePoint(e.data);
-    ink.point(p.kind, p.x, p.y, p.p);
-    st.inkCount++;
-    $('#hint').hidden = true;
-  };
-
-  // Control: reliable and ordered. Pings, clear, stats from the iPad, renegotiation.
-  const c = (ctl = me.createDataChannel('ctl'));
-  c.onmessage = (e) => {
-    const m = JSON.parse(e.data);
-    if (m.type === 'ping') c.send(JSON.stringify({ ...m, type: 'pong' }));
-    else if (m.type === 'clear') ink.clear();
-    else if (m.type === 'padstats') st.pad = m;
-    else if (m.type === 'answer') q(() => me.setRemoteDescription({ type: 'answer', sdp: m.sdp }));
+  // The iPad opens the channels: 'ink' (unordered, no retransmits) and 'ctl' (reliable).
+  me.ondatachannel = (e) => {
+    const ch = e.channel;
+    if (ch.label === 'ink') {
+      ch.binaryType = 'arraybuffer';
+      ch.onmessage = (ev) => {
+        const p = decodePoint(ev.data);
+        ink.point(p.kind, p.x, p.y, p.p);
+        st.inkCount++;
+        $('#hint').hidden = true;
+      };
+    }
+    if (ch.label === 'ctl') {
+      ctl = ch;
+      ch.onmessage = (ev) => {
+        const m = JSON.parse(ev.data);
+        if (m.type === 'ping') ch.send(JSON.stringify({ ...m, type: 'pong' }));
+        else if (m.type === 'clear') ink.clear();
+        else if (m.type === 'padstats') st.pad = m;
+        else if (m.type === 'answer') q(() => me.setRemoteDescription({ type: 'answer', sdp: m.sdp }));
+      };
+    }
   };
 }
 
@@ -178,14 +194,21 @@ setInterval(async () => {
   st.inkRate = st.inkCount - lastInk;
   lastInk = st.inkCount;
   st.path = await describePath(pc);
-  if (st.rtc === 'connecting' && st.scannedAt) st.rtc = `connecting (${Math.round((performance.now() - st.scannedAt) / 1000)} s)`;
+  if (!/^(no connection|not connected)$/.test(st.path)) st.lastPath = st.path;
+  st.diag = await diagnose(pc);
   render();
 }, 1000);
 
-const yes = (b) => (b ? 'yes' : 'no');
+const yes = (b) => (b === undefined ? '-' : b ? 'yes' : 'no');
+
+function rtcText() {
+  const waiting = st.rtc === 'connecting' || st.rtc === 'new';
+  const secs = st.scannedAt && waiting ? ` (${Math.round((performance.now() - st.scannedAt) / 1000)} s)` : '';
+  return st.rtc + secs + (Number.isFinite(st.connectMs) ? ` (in ${Math.round(st.connectMs)} ms)` : '');
+}
 
 function render() {
-  $('#rtc').textContent = st.rtc + (Number.isFinite(st.connectMs) ? ` (in ${Math.round(st.connectMs)} ms)` : '');
+  $('#rtc').textContent = rtcText();
   $('#rtc').className = st.rtc === 'connected' ? 'ok' : st.rtc === 'failed' ? 'bad' : '';
   $('#path').textContent = st.path;
   $('#inkrx').textContent = `${st.inkCount} points (${st.inkRate}/s now)`;
@@ -194,17 +217,21 @@ function render() {
   const sent = p ? p.sent : 0;
   const loss = sent ? `${(100 * (1 - Math.min(st.inkCount, sent) / sent)).toFixed(2)} %` : '-';
   $('#report').value = [
-    `InkBridge test kit v2 report (${new Date().toISOString().slice(0, 10)})`,
+    `InkBridge test kit v2.2 report (${new Date().toISOString().slice(0, 10)})`,
     `Laptop browser: ${navigator.userAgent}`,
     `iPad browser:   ${p ? p.ua : '-'}`,
     '',
     `1. Laptop webcam:             ${st.webcam}`,
     `   Laptop addresses offered:  ${st.localKinds} (camera on while gathering: ${yes(st.camDuringGather)})`,
     `   iPad addresses offered:    ${st.remoteKinds}`,
-    `   Laptop code -> iPad code:  ${Number.isFinite(st.scanSec) ? `${st.scanSec.toFixed(1)} s` : '-'}`,
-    `2. WebRTC state:              ${st.rtc}${Number.isFinite(st.connectMs) ? `, connected ${Math.round(st.connectMs)} ms after scan` : ''}`,
-    `   Path (laptop view):        ${st.path}`,
+    `   Webcam read iPad code in:  ${Number.isFinite(st.scanSec) ? `${st.scanSec.toFixed(1)} s` : '-'}`,
+    `   DTLS setup:                iPad actpass, laptop ${st.answerSetup}`,
+    `2. WebRTC state:              ${rtcText()}`,
+    `   Path (laptop view):        ${st.path}${st.path !== st.lastPath ? ` (last working: ${st.lastPath})` : ''}`,
     `   Path (iPad view):          ${p ? p.path : '-'}`,
+    `   Laptop details:            ${st.diag}`,
+    `   Laptop timeline:           ${tl}`,
+    `   iPad timeline:             ${p ? p.timeline : '- (shown on the iPad screen)'}`,
     `   Data channel round trip:   median ${ms(p?.dc.med)}, p95 ${ms(p?.dc.p95)} (n=${p?.dc.n ?? 0})`,
     `   => Pencil-to-PC estimate:  ~${ms(p?.dc.med / 2)} network + up to one frame to draw`,
     `   Ink points sent/received:  ${sent} / ${st.inkCount} (loss ${loss})`,
