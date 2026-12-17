@@ -48,7 +48,7 @@ function setView(v) {
   $('#flow').hidden = v === 'draw';
   $('#dock').hidden = v !== 'draw';
   $('#cancel').hidden = !['offer', 'scan', 'connecting'].includes(v);
-  if (v !== 'draw') { closeMenu(); $('#lost').hidden = true; $('#bandhint').hidden = true; }
+  if (v !== 'draw') { closeMenu(); $('#lost').hidden = true; $('#bandhint').hidden = true; fsBack(false); }
   route({ welcome: 'start', offer: 'show', scan: 'turn', connecting: 'turn', failed: 'turn', draw: 'done' }[v], v === 'failed');
   if (v === 'draw') { layout(); hint(); }
 }
@@ -298,15 +298,36 @@ const fsLabel = () => {
   $('#fsText').textContent = fsEl() ? 'Exit full screen' : 'Full screen';
   $('#fullscreen use').setAttribute('href', fsEl() ? '#i-shrink' : '#i-expand');
 };
+const enterFs = async () => {
+  try { await (root.requestFullscreen || root.webkitRequestFullscreen).call(root); } catch { toast('Full screen is not available here. Add InkBridge to the Home Screen instead.'); }
+};
+let wasFs = false, leavingFs = false, fsBackTimer = 0;
+const fsBack = (show) => {
+  $('#fsBack').hidden = !show;
+  clearTimeout(fsBackTimer);
+  if (show) fsBackTimer = setTimeout(() => { $('#fsBack').hidden = true; }, 12000);
+};
 $('#fullscreen').onclick = async () => {
   closeMenu();
-  try {
-    if (fsEl()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-    else await (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
-  } catch { toast('Full screen is not available here. Add InkBridge to the Home Screen instead.'); }
+  if (!fsEl()) return enterFs();
+  leavingFs = true; // asked for: no "Back to full screen" offer
+  try { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch { leavingFs = false; }
 };
-document.addEventListener('fullscreenchange', () => { fsLabel(); layout(); });
-document.addEventListener('webkitfullscreenchange', () => { fsLabel(); layout(); });
+// Safari closes full screen on its own gestures (swipe down, pinch, its close button), which a hand
+// on the glass can trigger mid-stroke. A page can't block those for sure, so it offers the way back:
+// re-entering needs a tap, and the button is that tap.
+const onFsChange = () => {
+  const now = !!fsEl();
+  if (now === wasFs) return; // Safari fires both the prefixed and the standard event
+  wasFs = now;
+  fsLabel(); layout();
+  fsBack(!now && !leavingFs && view === 'draw');
+  leavingFs = false;
+};
+document.addEventListener('fullscreenchange', onFsChange);
+document.addEventListener('webkitfullscreenchange', onFsChange);
+$('#fsReturn').onclick = () => { fsBack(false); enterFs(); };
+$('#fsDismiss').onclick = () => fsBack(false);
 
 const openPanel = (open) => { $('#panel').hidden = !open; $('#scrim').hidden = !open; if (open) render(); };
 $('#stats').onclick = () => { closeMenu(); openPanel(true); };
@@ -394,9 +415,11 @@ const end = (e) => {
 };
 surf.addEventListener('pointerup', end);
 surf.addEventListener('pointercancel', end);
-// Stop iOS from turning a held stroke into a text-selection or zoom gesture.
-for (const t of ['touchstart', 'touchmove', 'gesturestart']) {
-  surf.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+// Stop iOS from turning a held stroke, or a palm resting anywhere on the screen (the letterbox
+// included), into a text-selection, zoom or swipe gesture. The dock and banners sit outside the stage,
+// so their buttons still get taps.
+for (const t of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange']) {
+  $('#stage').addEventListener(t, (e) => e.preventDefault(), { passive: false });
 }
 
 // ---- Measurements --------------------------------------------------------------------

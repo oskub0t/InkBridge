@@ -34,6 +34,12 @@
   <div class="banner" role="alert"><span class="dot stop" id="lostDot"></span><span id="lostText">Not reaching the laptop. Your ink isn't shown there.</span>
     <button class="btn btn-primary" id="lostPair"><svg class="i"><use href="#i-retry"/></svg>Pair again</button></div>
 </div>
+<!-- Safari's own gestures can close full screen mid-stroke: one tap brings it back -->
+<div class="fsback" id="fsBack" hidden>
+  <div class="banner" role="status"><span>Full screen closed</span>
+    <button class="btn btn-primary" id="fsReturn"><svg class="i"><use href="#i-expand"/></svg>Back to full screen</button>
+    <button class="btn btn-quiet" id="fsDismiss" aria-label="Dismiss"><svg class="i"><use href="#i-cross"/></svg></button></div>
+</div>
 <div class="dock corner" id="dock" hidden>
   <div class="menu" id="menu" role="menu" hidden>
     <button class="item" id="clear" role="menuitem"><svg class="i"><use href="#i-erase"/></svg>Clear ink</button>

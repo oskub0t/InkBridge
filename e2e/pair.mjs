@@ -178,6 +178,23 @@ if (process.env.SHARE !== '0') {
   }
 }
 
+// Full screen closed by Safari (not from the menu) while drawing: offer the way back.
+await pad.click('#menuBtn');
+await pad.click('#fullscreen');
+await pad.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 5000 }).catch(() => {});
+if (await pad.evaluate(() => !!document.fullscreenElement)) {
+  await pad.evaluate(() => document.exitFullscreen());
+  await pad.waitForTimeout(300);
+  check(await pad.$eval('#fsBack', (e) => !e.hidden), 'offers "Back to full screen" when full screen closes by itself');
+  await shot(pad, 'pad-7b-fullscreen-closed');
+  await pad.click('#fsReturn');
+  await pad.waitForTimeout(300);
+  check(await pad.evaluate(() => !!document.fullscreenElement) && await pad.$eval('#fsBack', (e) => e.hidden), '"Back to full screen" returns to full screen');
+  await pad.click('#menuBtn');
+  await pad.click('#fullscreen');
+  await pad.waitForTimeout(300);
+  check(await pad.$eval('#fsBack', (e) => e.hidden), 'no offer when full screen is closed from the menu');
+} else console.log('skip full-screen checks: not available in this browser');
 await pad.click('#menuBtn');
 await pad.click('#stats');
 await pad.waitForTimeout(300);
