@@ -250,8 +250,9 @@ export const ms = (x) => (Number.isFinite(x) ? `${x.toFixed(1)} ms` : '-');
 // ---- Ink -----------------------------------------------------------------------------------
 
 // Wire format: 5 x uint16 = 10 bytes per point.
-// [kind, seq, x, y, pressure], kind 0 = down, 1 = move, 2 = up; x/y/pressure scaled to 0..65535.
-export const DOWN = 0, MOVE = 1, UP = 2;
+// [kind, seq, x, y, pressure]; x/y/pressure scaled to 0..65535.
+// kind 0 = down, 1 = move, 2 = up, 3 = hover (Pencil near the screen), 4 = leave (Pencil gone).
+export const DOWN = 0, MOVE = 1, UP = 2, HOVER = 3, LEAVE = 4;
 const U = 65535;
 export function encodePoint(kind, seq, x, y, p) {
   const c = (v) => Math.max(0, Math.min(U, Math.round(v * U)));

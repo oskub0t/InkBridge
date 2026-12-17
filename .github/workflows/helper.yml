@@ -1,0 +1,34 @@
+name: Build helper
+
+on:
+  push:
+    paths: ["helper/**", "testkit/**", ".github/workflows/helper.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The pen-logic tests swap the Windows calls for a recorder, so they run on Linux.
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: helper
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release --locked
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: helper
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inkbridge-helper-windows
+          path: helper/target/release/inkbridge-helper.exe
+          retention-days: 30

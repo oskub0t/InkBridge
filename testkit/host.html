@@ -33,6 +33,19 @@
       <tr><td>Ink received</td><td id="inkrx">-</td></tr>
     </table>
 
+    <div id="win" hidden>
+      <h2>Windows input</h2>
+      <p class="dim small">The Pencil drives the Windows pointer on this monitor. For accurate aim, share the same
+        monitor below as the iPad preview.</p>
+      <p><select id="monitor"></select>
+        <select id="mode">
+          <option value="pen">Pen (pressure)</option>
+          <option value="mouse">Mouse</option>
+          <option value="off">Off</option>
+        </select></p>
+      <div id="winstat" class="dim">Connecting to the helper...</div>
+    </div>
+
     <h2>3. Optional: screen preview to the iPad</h2>
     <p><button id="share" disabled>Share a window or screen</button> <button id="clear">Clear ink</button></p>
     <div id="cap" class="dim">Available once connected. Don't pick this browser window itself.</div>
