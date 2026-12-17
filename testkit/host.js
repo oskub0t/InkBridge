@@ -3,7 +3,9 @@ import {
   drawQR, startScanner, describePath, diagnose, Timeline, pct, ms, decodePoint, fit, Ink,
 } from './lib.js';
 
-const padUrl = new URL('pad.html', location.href).href;
+// Set when this page is served by the InkBridge helper exe (Windows pen/mouse input).
+const HELPER = window.INKBRIDGE_HELPER || null;
+const padUrl = HELPER ? HELPER.padUrl : new URL('pad.html', location.href).href;
 
 const ink = new Ink($('#canvas'), { lowLatency: true });
 let aspect = 16 / 9;
@@ -128,14 +130,16 @@ function setupPeer(me) {
     if (ch.label === 'ink') {
       ch.binaryType = 'arraybuffer';
       ch.onmessage = (ev) => {
+        if (bridge) bridge.point(ev.data); // raw 10-byte point straight to the helper
         const p = decodePoint(ev.data);
-        ink.point(p.kind, p.x, p.y, p.p);
+        if (p.kind <= 2) ink.point(p.kind, p.x, p.y, p.p);
         st.inkCount++;
         $('#hint').hidden = true;
       };
     }
     if (ch.label === 'ctl') {
       ctl = ch;
+      ch.onopen = () => sendAspect();
       ch.onmessage = (ev) => {
         const m = JSON.parse(ev.data);
         if (m.type === 'ping') ch.send(JSON.stringify({ ...m, type: 'pong' }));
@@ -146,6 +150,59 @@ function setupPeer(me) {
     }
   };
 }
+
+// ---- Windows input through the helper exe --------------------------------------------
+
+let bridge = null, monitors = [];
+
+function sendAspect() {
+  const m = monitors[+$('#monitor').value];
+  if (m && ctl && ctl.readyState === 'open') ctl.send(JSON.stringify({ type: 'aspect', w: m.w, h: m.h }));
+}
+
+function connectHelper() {
+  $('#win').hidden = false;
+  let ws = null;
+  const sendConfig = () => {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'config', monitor: +$('#monitor').value || 0, mode: $('#mode').value }));
+    sendAspect();
+  };
+  const open = () => {
+    ws = new WebSocket(`ws://${location.host}/bridge?k=${encodeURIComponent(HELPER.token)}`);
+    ws.binaryType = 'arraybuffer';
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type === 'monitors') {
+        monitors = m.list;
+        const prev = $('#monitor').value;
+        $('#monitor').replaceChildren(...m.list.map((x, i) => {
+          const o = document.createElement('option');
+          o.value = i;
+          o.textContent = `${i + 1}: ${x.w}x${x.h}${x.primary ? ' (main)' : ''}`;
+          return o;
+        }));
+        if (prev && +prev < m.list.length) $('#monitor').value = prev;
+        else $('#monitor').value = Math.max(0, m.list.findIndex((x) => x.primary));
+        sendConfig();
+      } else if (m.type === 'status') {
+        $('#winstat').className = m.error ? 'bad' : 'ok';
+        $('#winstat').textContent = m.error
+          ? `Input failed: ${m.error}`
+          : `${m.mode === 'off' ? 'Off' : `Sending ${m.mode} input`}. ${m.injected} events so far.`;
+      }
+    };
+    ws.onclose = () => {
+      $('#winstat').className = 'bad';
+      $('#winstat').textContent = 'Helper not reachable. Is InkBridge helper still running?';
+      setTimeout(open, 1500);
+    };
+  };
+  $('#monitor').onchange = sendConfig;
+  $('#mode').onchange = sendConfig;
+  open();
+  return { point: (buf) => ws && ws.readyState === 1 && ws.send(buf) };
+}
+if (HELPER) bridge = connectHelper();
 
 $('#share').onclick = async () => {
   let s;

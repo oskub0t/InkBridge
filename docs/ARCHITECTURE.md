@@ -37,7 +37,8 @@ time, so it is visible when presenting (for example PowerPoint) in a Teams meeti
 | v1: an unsigned portable exe runs | ✅ yes |
 | v1: the iPad can connect *into* the laptop | ❌ no. A managed firewall setting blocks all incoming connections, and the user cannot allow them |
 | v2: webcam QR pairing works both ways (laptop read the iPad code 3.4 s after showing its own) | ✅ yes |
-| v2: WebRTC link | ❌ the network path came up, then the encryption handshake stalled and the link failed. Edge and Safari both offered real IP addresses. Cause unknown; v2.2 swaps the pairing order, keeps cameras on until connected, and adds diagnostics |
+| v2: WebRTC link | ❌ the network path came up, then the encryption handshake stalled and the link failed. Edge and Safari both offered real IP addresses |
+| v2.2: iPad offers first, cameras stay on until connected | ✅ connected in about 2.9 s, delay not noticeable in use |
 
 Consequence: **nothing on the laptop may listen for connections.** Every connection must start from
 the laptop, or be a WebRTC link, where the laptop's own outgoing packets let the replies in.
@@ -130,6 +131,20 @@ ciphertext, but it is an external service, so it would be opt-in only.
   (MIT, a few KB) for nicer outlines.
 - **On the PC:** a low-latency canvas (`desynchronized: true`), drawn as each point arrives.
 
+### Windows input: the helper exe
+
+A web page can't move the Windows pointer, so a small native helper (`helper/`, about 0.5–0.8 MB) does
+it.
+
+- **Local only:** it listens on `127.0.0.1` only, so there is no firewall prompt.
+- **Serves the laptop page itself,** so the page talks to the helper from the same origin and Edge
+  shows no local network access prompt.
+- **Pen input:** the page forwards each Pencil point unchanged over a local WebSocket. The helper
+  injects pen input with `InjectSyntheticPointerInput`, which needs no admin rights; mouse input is the
+  fallback.
+- **Covers all three sharing modes:** injected pen input also works in Teams' PowerPoint Live, so this
+  replaces the planned "pen injection mode". The single Tauri app remains the long-term packaging.
+
 ## Open questions
 
 1. **Does WebRTC get through the managed firewall** with no inbound rule? (Test kit v2.)
@@ -146,7 +161,8 @@ ciphertext, but it is an external service, so it would be opt-in only.
 
 0. **Test kits.** v1 is done (`spike/`); v2 is now (`testkit/`).
 1. **MVP (web only):** iPad page and laptop compositor page, QR pairing, Pencil ink with pressure,
-   clear and undo, preview on the iPad.
+   clear and undo, preview on the iPad. ✅ working as the test kit.
+   Next: **helper exe for Windows pen input** (`helper/`). ← now
 2. **Tauri exe:** overlay mode on a chosen monitor, global hotkeys.
 3. **Polish:** fading ink (disappears after a few seconds), highlighter, colours, offline iPad app,
    code signing.

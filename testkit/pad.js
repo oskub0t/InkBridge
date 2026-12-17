@@ -1,6 +1,6 @@
 import {
   $, queue, RTC_CONFIG, waitForCandidates, packDescription, unpackDescription, candidateKinds, candidatesOf,
-  drawQR, startScanner, describePath, diagnose, Timeline, pct, ms, encodePoint, fit, Ink, DOWN, MOVE, UP,
+  drawQR, startScanner, describePath, diagnose, Timeline, pct, ms, encodePoint, fit, Ink, DOWN, MOVE, UP, HOVER, LEAVE,
 } from './lib.js';
 
 const st = {
@@ -10,7 +10,7 @@ const st = {
 const coalesced = typeof PointerEvent !== 'undefined' && 'getCoalescedEvents' in PointerEvent.prototype;
 
 const ink = new Ink($('#canvas'));
-let aspect = 16 / 9;
+let aspect = 16 / 9, targetAspect = 0;
 const layout = () => { fit($('#surface'), $('#stage'), aspect); ink.resize(); };
 addEventListener('resize', layout);
 layout();
@@ -112,6 +112,8 @@ function wireControl(me, ch) {
     const m = JSON.parse(ev.data);
     if (m.type === 'pong') keep(st.dcRtt, performance.now() - m.t);
     else if (m.type === 'clear') ink.clear();
+    // Shape of the Windows monitor the Pencil drives, used while no preview video is shown.
+    else if (m.type === 'aspect') { targetAspect = m.w / m.h; if (!$('#video').videoWidth) { aspect = targetAspect; layout(); } }
     else if (m.type === 'offer') q(async () => { // the laptop adds the screen preview
       await me.setRemoteDescription({ type: 'offer', sdp: m.sdp });
       await me.setLocalDescription();
@@ -134,15 +136,33 @@ const accepts = (e) => {
   return e.pointerType === 'mouse' || finger;
 };
 
+function send(kind, x, y, p) {
+  if (inkDc && inkDc.readyState === 'open') { inkDc.send(encodePoint(kind, seq++, x, y, p)); st.sent++; }
+}
+
 function emit(kind, e) {
   const r = surf.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width;
   const y = (e.clientY - r.top) / r.height;
   const p = e.pointerType === 'pen' ? e.pressure : 0.5;
   if (e.pointerType === 'pen') st.maxPressure = Math.max(st.maxPressure, p);
-  ink.point(kind, x, y, p); // local ink first: you see your stroke with zero delay
-  if (inkDc && inkDc.readyState === 'open') { inkDc.send(encodePoint(kind, seq++, x, y, p)); st.sent++; }
+  if (kind <= UP) ink.point(kind, x, y, p); // local ink first: you see your stroke with zero delay
+  send(kind, x, y, p);
+  lastX = x; lastY = y;
 }
+
+// Pencil hover (iPads that support it) lets the Windows pointer follow the Pencil before it touches.
+// Without hover, a "leave" shortly after lifting the Pencil releases the Windows pointer.
+let lastX = 0, lastY = 0, lastPenAt = 0, leaveTimer = 0;
+const penActivity = () => { lastPenAt = performance.now(); clearTimeout(leaveTimer); };
+const leaveSoon = () => {
+  clearTimeout(leaveTimer);
+  const at = lastPenAt;
+  leaveTimer = setTimeout(() => { if (lastPenAt === at && active === null) send(LEAVE, lastX, lastY, 0); }, 400);
+};
+surf.addEventListener('pointerleave', (e) => {
+  if (e.pointerType === 'pen' && active === null) { penActivity(); send(LEAVE, lastX, lastY, 0); }
+});
 
 surf.addEventListener('pointerdown', (e) => {
   if (active !== null || !accepts(e)) return;
@@ -150,10 +170,12 @@ surf.addEventListener('pointerdown', (e) => {
   active = e.pointerId;
   surf.setPointerCapture(e.pointerId);
   downAt = performance.now();
+  penActivity();
   $('#hint').hidden = true;
   emit(DOWN, e);
 });
 surf.addEventListener('pointermove', (e) => {
+  if (active === null && e.pointerType === 'pen') { penActivity(); emit(HOVER, e); return; }
   if (e.pointerId !== active) return;
   const evs = coalesced ? e.getCoalescedEvents() : [];
   for (const ev of evs.length ? evs : [e]) { emit(MOVE, ev); st.moves++; }
@@ -163,6 +185,8 @@ const end = (e) => {
   emit(UP, e);
   st.drawMs += performance.now() - downAt;
   active = null;
+  penActivity();
+  leaveSoon();
 };
 surf.addEventListener('pointerup', end);
 surf.addEventListener('pointercancel', end);

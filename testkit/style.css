@@ -51,3 +51,4 @@ a { color: #9cf; }
 .pad .diag { position: fixed; top: 8px; left: 8px; right: 8px; margin: 0; color: #444; font-size: 11px; white-space: pre-wrap; text-align: left; }
 .pad .diag.light { position: static; color: #aaa; margin-top: 12px; }
 .pad .thumb { position: fixed; right: 12px; bottom: 60px; width: 160px; border-radius: 8px; border: 2px solid #ccc; }
+select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid #555; background: #2a2a2a; color: #eee; }
