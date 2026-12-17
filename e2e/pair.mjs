@@ -161,6 +161,20 @@ if (process.env.SHARE !== '0') {
     await host.waitForTimeout(500);
     check(await host.$eval('#capWarn', (e) => !e.hidden && /window/.test(e.textContent)), 'warns when a window is shared in helper mode');
     await shot(host, 'host-6b-window-warning');
+    // One-screen laptop: the share contains this page, so its own ink lands away from the pointer.
+    await host.click('#stopshare');
+    await host.evaluate(() => {
+      window.__surface = 'monitor';
+      Object.defineProperty(screen, 'width', { get: () => 1920 });
+      Object.defineProperty(screen, 'height', { get: () => 1080 });
+    });
+    await host.click('#pageInk + .knob');
+    await host.click('#share');
+    await host.waitForTimeout(500);
+    check(await host.$eval('#capWarn', (e) => !e.hidden && /this page is on/.test(e.textContent)), 'warns when this page\'s own screen is shared with page ink on');
+    await shot(host, 'host-6c-own-screen');
+    await host.click('#inkOff');
+    check(await host.$eval('#pageInk', (e) => !e.checked) && await host.$eval('#capWarn', (e) => e.hidden), '"Turn off ink on this page" clears the warning');
   }
 }
 

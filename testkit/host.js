@@ -28,7 +28,7 @@ $('#pageInk').checked = pageInk;
 $('#pagePreview').checked = pagePreview;
 const inkHint = () => {
   $('#inkHint').textContent = HELPER
-    ? (pageInk ? 'Drawn here as well as in the app under the pointer.' : 'The app under the pointer draws the ink.')
+    ? (pageInk ? 'Drawn here as a small copy of the monitor, not under the pointer. The app under the pointer draws the real ink.' : 'The app under the pointer draws the ink.')
     : (pageInk ? 'Viewers see this ink when you share this window.' : 'Off: nothing you draw shows on this page.');
 };
 inkHint();
@@ -407,17 +407,25 @@ function checkShare() {
   // This page's screen, in device pixels. Only a monitor share can contain it.
   const dpr = devicePixelRatio || 1;
   const close = (a, b) => Math.abs(a - b) <= 0.03 * b;
-  const ownScreen = surface === 'monitor' && (HELPER && monitors.length === 1
-    || (close(screen.width * dpr, set.width) && close(screen.height * dpr, set.height)));
+  // With the helper reporting a single monitor, there is no doubt: it is this page's screen.
+  const onlyScreen = HELPER && surface === 'monitor' && monitors.length === 1;
+  const ownScreen = onlyScreen || (surface === 'monitor' && close(screen.width * dpr, set.width) && close(screen.height * dpr, set.height));
+  const inkMisplaced = HELPER && ownScreen && pageInk;
   if (ownScreen && (pageInk || !HELPER)) {
     warn.push(HELPER
-      ? 'You probably shared the screen this page is on. Ink drawn on this page then shows up in the preview as a small copy, away from the pointer. Turn off "Show ink on this page", and keep this page behind PowerPoint: the app under the pointer draws the ink.'
+      ? `${onlyScreen ? 'This laptop has one screen, so you shared' : 'You probably shared'} the screen this page is on. The pointer lands in the right place, but the ink this page draws stays in its own small preview, so it shows up away from the pointer. Turn ink on this page off, and keep this page behind PowerPoint: PowerPoint's pen draws the ink under the pointer.`
       : 'You probably shared the screen this page is on. The iPad then sees this page inside itself, and your ink shows up away from where you pressed. Share PowerPoint\'s window instead.');
   }
   $('#cap').className = warn.length ? 'small' : 'small ok'; // no green "all good" above a warning
   $('#capWarn').hidden = !warn.length;
-  $('#capWarn').textContent = warn.join(' ');
+  $('#capWarnText').textContent = warn.join(' ');
+  $('#inkOff').hidden = !inkMisplaced;
 }
+$('#inkOff').onclick = () => {
+  $('#pageInk').checked = false;
+  $('#pageInk').dispatchEvent(new Event('change')); // saves it and re-checks the share
+  toast('Ink on this page is off');
+};
 
 // ---- Screen preview to the iPad -------------------------------------------------------
 

@@ -249,7 +249,9 @@ code, pre, textarea { font: 12.5px/1.5 var(--mono); }
 .rail .group p { color: var(--blue-100); }
 .rail .group p.ok { color: var(--go); }
 .rail .group p.bad { color: var(--stop); }
-.rail #capWarn { color: #ffd6d2; border-left: 4px solid var(--stop); padding: 6px 0 6px 12px; }
+.rail #capWarn { display: grid; gap: 10px; justify-items: start; border-left: 4px solid var(--stop); padding: 6px 0 6px 12px; }
+.rail #capWarn[hidden] { display: none; }
+.rail #capWarn p { color: #ffd6d2; }
 .rail .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .rail .switch { display: flex; align-items: center; gap: 12px; min-height: 44px; max-width: 360px; color: #fff; font-weight: 600; cursor: pointer; }
 .status-line { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 750; }
