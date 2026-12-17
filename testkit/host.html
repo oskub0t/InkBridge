@@ -12,15 +12,16 @@
 <body>
 <div class="host">
   <div class="side">
-    <h1>InkBridge test kit <span class="dim">v2 · laptop</span></h1>
+    <h1>InkBridge test kit <span class="dim">v2.2 · laptop</span></h1>
     <p class="dim">No server: this page cannot send anything to the internet (<code>connect-src 'none'</code>).
       The iPad and this laptop connect directly on your network.</p>
 
     <h2>1. Pair</h2>
     <p><button id="start">Start pairing</button> <button id="link">Show iPad page link</button></p>
     <ol class="dim small">
-      <li>On the iPad, open the test kit and tap <b>Scan laptop code</b>. Point it at the big code.</li>
-      <li>The iPad then shows its own code. Hold it up to this laptop's webcam.</li>
+      <li>Click <b>Start pairing</b> here, and tap <b>Start pairing</b> on the iPad.</li>
+      <li>Hold the iPad screen up to this laptop's webcam.</li>
+      <li>When a big code appears here, turn the iPad around so its back camera sees it.</li>
     </ol>
     <div id="pairmsg" class="dim">Not started.</div>
     <video id="cam" class="cam" autoplay muted playsinline hidden></video>

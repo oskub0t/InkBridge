@@ -96,7 +96,7 @@ export function unpackDescription(text) {
   }
   const sdp = [
     'v=0',
-    `o=- ${Date.now()}${Math.floor(Math.random() * 1e6)} 2 IN IP4 127.0.0.1`,
+    `o=- ${Math.floor(Math.random() * 1e15)} 2 IN IP4 127.0.0.1`,
     's=-',
     't=0 0',
     'a=group:BUNDLE 0',
@@ -115,7 +115,7 @@ export function unpackDescription(text) {
     'a=max-message-size:262144',
     '',
   ].join('\r\n');
-  return { type, sdp, cands };
+  return { type, sdp, cands, setup };
 }
 
 /** "2 IP, 1 mDNS name" - what kind of addresses a side offered, without revealing them. */
@@ -145,7 +145,11 @@ export function drawQR(canvas, text) {
   }
 }
 
-/** Reads QR codes from a camera until stopped. jsQR is loaded as a classic script. */
+/**
+ * Reads QR codes from a camera. jsQR is loaded as a classic script.
+ * Returns { stopReading, stop }: stopReading() ends decoding but keeps the camera on, because
+ * browsers (Safari in particular) may treat a page differently once its camera stops.
+ */
 export async function startScanner(video, onText, facingMode) {
   const stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -155,9 +159,9 @@ export async function startScanner(video, onText, facingMode) {
   await video.play().catch(() => {});
   const c = document.createElement('canvas');
   const g = c.getContext('2d', { willReadFrequently: true });
-  let stopped = false;
+  let reading = true, stopped = false;
   const tick = () => {
-    if (stopped) return;
+    if (stopped || !reading) return;
     if (video.videoWidth) {
       const s = Math.min(1, 960 / video.videoWidth);
       c.width = Math.round(video.videoWidth * s);
@@ -169,10 +173,56 @@ export async function startScanner(video, onText, facingMode) {
     setTimeout(tick, 100);
   };
   tick();
-  return () => { stopped = true; stream.getTracks().forEach((t) => t.stop()); video.srcObject = null; };
+  return {
+    stopReading: () => { reading = false; },
+    stop: () => { stopped = true; stream.getTracks().forEach((t) => t.stop()); video.srcObject = null; },
+  };
 }
 
 // ---- Measurements ------------------------------------------------------------------------
+
+/** Records ICE, DTLS and connection state changes with times relative to start(). */
+export class Timeline {
+  constructor() { this.events = []; this.t0 = performance.now(); }
+  start() { this.events = []; this.t0 = performance.now(); }
+  add(what) { this.events.push(`${what} +${((performance.now() - this.t0) / 1000).toFixed(1)}s`); }
+  watch(pc) {
+    pc.addEventListener('iceconnectionstatechange', () => this.add(`ice:${pc.iceConnectionState}`));
+    pc.addEventListener('connectionstatechange', () => this.add(`conn:${pc.connectionState}`));
+    pc.addEventListener('icegatheringstatechange', () => this.add(`gather:${pc.iceGatheringState}`));
+    const watchDtls = () => {
+      const t = pc.sctp && pc.sctp.transport;
+      if (t && !t.__watched) { t.__watched = true; this.add(`dtls:${t.state}`); t.addEventListener('statechange', () => this.add(`dtls:${t.state}`)); }
+    };
+    pc.addEventListener('signalingstatechange', watchDtls);
+    pc.addEventListener('connectionstatechange', watchDtls);
+  }
+  toString() { return this.events.join(', ') || '-'; }
+}
+
+/** Low-level connection details, without addresses. */
+export async function diagnose(pc) {
+  if (!pc) return 'no connection';
+  const stats = await pc.getStats();
+  const pairs = {};
+  let t = null, req = 0, resp = 0, reqIn = 0, respOut = 0;
+  stats.forEach((s) => {
+    if (s.type === 'transport') t = s;
+    if (s.type === 'candidate-pair') {
+      pairs[s.state] = (pairs[s.state] || 0) + 1;
+      req += s.requestsSent || 0; resp += s.responsesReceived || 0;
+      reqIn += s.requestsReceived || 0; respOut += s.responsesSent || 0;
+    }
+  });
+  const dtls = (pc.sctp && pc.sctp.transport && pc.sctp.transport.state) || (t && t.dtlsState) || '?';
+  return [
+    `ice ${pc.iceConnectionState}${t && t.iceRole ? ` (${t.iceRole})` : ''}`,
+    `dtls ${dtls}${t && t.dtlsRole ? ` (${t.dtlsRole})` : ''}`,
+    `pairs ${Object.entries(pairs).map(([k, v]) => `${v} ${k}`).join(' / ') || 'none'}`,
+    `checks sent ${req} answered ${resp}, received ${reqIn} answered ${respOut}`,
+    `bytes out ${t ? t.bytesSent ?? '?' : '?'} in ${t ? t.bytesReceived ?? '?' : '?'}`,
+  ].join('; ');
+}
 
 /** Summary of the connection path in use, without revealing addresses. */
 export async function describePath(pc) {
