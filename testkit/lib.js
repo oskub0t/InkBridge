@@ -164,8 +164,9 @@ export async function startScanner(video, onText, facingMode) {
     if (stopped || !reading) return;
     if (video.videoWidth) {
       const s = Math.min(1, 960 / video.videoWidth);
-      c.width = Math.round(video.videoWidth * s);
-      c.height = Math.round(video.videoHeight * s);
+      const w = Math.round(video.videoWidth * s), h = Math.round(video.videoHeight * s);
+      // Setting a canvas size, even to the same value, clears and may reallocate it: only on change.
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
       g.drawImage(video, 0, 0, c.width, c.height);
       const r = window.jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'dontInvert' });
       if (r && r.data) onText(r.data);
@@ -201,10 +202,10 @@ export class Timeline {
 }
 
 /** Connectivity-check counts, used to name a likely cause when a link fails. */
-export async function linkInfo(pc) {
+export async function linkInfo(pc, stats) {
   const info = { req: 0, resp: 0, reqIn: 0, respOut: 0, pairs: {}, t: null };
   if (!pc) return info;
-  const stats = await pc.getStats();
+  stats = stats || await pc.getStats();
   stats.forEach((s) => {
     if (s.type === 'transport') info.t = s;
     if (s.type === 'candidate-pair') {
@@ -217,10 +218,10 @@ export async function linkInfo(pc) {
   return info;
 }
 
-/** Low-level connection details, without addresses. */
-export async function diagnose(pc) {
+/** Low-level connection details, without addresses. `info` is a linkInfo() result, if at hand. */
+export async function diagnose(pc, info) {
   if (!pc) return 'no connection';
-  const { req, resp, reqIn, respOut, pairs, t, dtls } = await linkInfo(pc);
+  const { req, resp, reqIn, respOut, pairs, t, dtls } = info || await linkInfo(pc);
   return [
     `ice ${pc.iceConnectionState}${t && t.iceRole ? ` (${t.iceRole})` : ''}`,
     `dtls ${dtls}${t && t.dtlsRole ? ` (${t.dtlsRole})` : ''}`,
@@ -250,12 +251,12 @@ export function failureCause(info, peer) {
   return { title: 'The connection failed', text: `The link to the ${peer} could not be kept up.` };
 }
 
-export const VERSION = '3.1';
+export const VERSION = '3.2';
 
 /** Summary of the connection path in use, without revealing addresses. */
-export async function describePath(pc) {
+export async function describePath(pc, stats) {
   if (!pc) return 'no connection';
-  const stats = await pc.getStats();
+  stats = stats || await pc.getStats();
   let pair;
   stats.forEach((s) => { if (s.type === 'transport' && s.selectedCandidatePairId) pair = stats.get(s.selectedCandidatePairId); });
   if (!pair) stats.forEach((s) => { if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') pair = s; });

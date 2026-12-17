@@ -344,8 +344,7 @@ function send(kind, x, y, p) {
   if (inkDc && inkDc.readyState === 'open') { inkDc.send(encodePoint(kind, seq++, x, y, p)); st.sent++; }
 }
 
-function emit(kind, e) {
-  const r = surf.getBoundingClientRect();
+function emit(kind, e, r = surf.getBoundingClientRect()) {
   const x = (e.clientX - r.left) / r.width;
   const y = (e.clientY - r.top) / r.height;
   const p = e.pointerType === 'pen' ? e.pressure : 0.5;
@@ -382,7 +381,8 @@ surf.addEventListener('pointermove', (e) => {
   if (active === null && e.pointerType === 'pen') { penActivity(); emit(HOVER, e); return; }
   if (e.pointerId !== active) return;
   const evs = coalesced ? e.getCoalescedEvents() : [];
-  for (const ev of evs.length ? evs : [e]) { emit(MOVE, ev); st.moves++; }
+  const r = surf.getBoundingClientRect(); // once per event, not once per coalesced point
+  for (const ev of evs.length ? evs : [e]) { emit(MOVE, ev, r); st.moves++; }
 });
 const end = (e) => {
   if (e.pointerId !== active) return;
@@ -432,18 +432,20 @@ setInterval(() => {
 }, 1000);
 
 setInterval(async () => {
-  st.path = await describePath(pc);
-  st.diag = await diagnose(pc);
-  $('#answerdiag').textContent = `${st.diag}\n${tl}`;
-  $('#faildiag').textContent = detailsText();
-  st.video = null;
-  if (pc) {
-    (await pc.getStats()).forEach((s) => {
-      if (s.type === 'inbound-rtp' && s.kind === 'video' && s.frameWidth) {
-        st.video = { w: s.frameWidth, h: s.frameHeight, fps: Math.round(s.framesPerSecond || 0) };
-      }
-    });
+  let stats = null; // one stats call for everything below
+  try { stats = pc ? await pc.getStats() : null; } catch { /* closed meanwhile */ }
+  st.path = stats ? await describePath(pc, stats) : 'no connection';
+  st.diag = stats ? await diagnose(pc, await linkInfo(pc, stats)) : 'no connection';
+  if (view !== 'draw') { // pairing screens only; nobody sees these while drawing
+    $('#answerdiag').textContent = `${st.diag}\n${tl}`;
+    $('#faildiag').textContent = detailsText();
   }
+  st.video = null;
+  stats?.forEach((s) => {
+    if (s.type === 'inbound-rtp' && s.kind === 'video' && s.frameWidth) {
+      st.video = { w: s.frameWidth, h: s.frameHeight, fps: Math.round(s.framesPerSecond || 0) };
+    }
+  });
   if (ctl && ctl.readyState === 'open') {
     const sum = (a) => ({ med: pct(a, 50), p95: pct(a, 95), n: a.length });
     ctl.send(JSON.stringify({

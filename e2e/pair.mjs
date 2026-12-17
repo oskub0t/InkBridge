@@ -50,7 +50,7 @@ const fakeHelper = `
   window.__helperSent = [];
   window.WebSocket = class {
     constructor() { this.readyState = 1; setTimeout(() => {
-      this.onmessage?.({ data: JSON.stringify({ type: 'monitors', list: [{ w: 1920, h: 1080, primary: true }, { w: 2560, h: 1600, primary: false }] }) });
+      this.onmessage?.({ data: JSON.stringify({ type: 'monitors', list: [{ x: -1920, y: 0, w: 1920, h: 1080, primary: false }, { x: 0, y: 0, w: 2560, h: 1600, primary: true }] }) });
       this.onmessage?.({ data: JSON.stringify({ type: 'status', mode: 'pen', monitor: 0, injected: 0, error: null }) });
     }, 50); }
     send(d) { window.__helperSent.push(typeof d === 'string' ? d : d.byteLength); }
@@ -149,6 +149,19 @@ if (process.env.SHARE !== '0') {
   await host.waitForTimeout(2500);
   await shot(host, 'host-6-shared');
   await shot(pad, 'pad-7-shared');
+  if (helper) {
+    // The shared 1920x1080 monitor is the left one, not the main one picked by default.
+    check(await host.$eval('#monitor', (e) => e.selectedOptions[0].textContent) === 'Left: 1920 × 1080', 'shared monitor picked by its size');
+    const cfg = (await host.evaluate(() => window.__helperSent)).filter((x) => typeof x === 'string' && x.includes('"config"')).pop();
+    check(cfg.includes('"monitor":0'), 'helper told to drive the shared monitor');
+    check(await host.$eval('#capWarn', (e) => e.hidden), 'no warning for a matching monitor share');
+    await host.click('#stopshare');
+    await host.evaluate(() => { window.__surface = 'window'; });
+    await host.click('#share');
+    await host.waitForTimeout(500);
+    check(await host.$eval('#capWarn', (e) => !e.hidden && /window/.test(e.textContent)), 'warns when a window is shared in helper mode');
+    await shot(host, 'host-6b-window-warning');
+  }
 }
 
 await pad.click('#menuBtn');

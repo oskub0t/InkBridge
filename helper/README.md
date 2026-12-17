@@ -53,9 +53,10 @@ Or build it yourself: `cargo build --release` in this folder.
 ## Known limits (first version)
 
 - **One cursor:** the Pencil moves the Windows pointer. Don't use the mouse at the same time.
-- **Whole monitor only:** the iPad maps to a whole monitor, not to a single window.
-- **Monitor numbers don't match Windows:** the list follows the order Windows reports monitors in,
-  and shows only the resolution and "(main)", so two monitors of the same size look identical.
+- **Whole monitor only:** the iPad maps to a whole monitor, not to a single window. The laptop page
+  matches a shared monitor to the list by its size and warns when a window is shared.
+- **Monitors are named by position** (Main, Left, Right, Above, Below), not by Windows' numbers.
+  Picking one moves the pointer to its middle.
 - **Pen mode not tested on real hardware yet:** the helper works on real Windows with finger drawing
   on the iPad. Pen mode, the Apple Pencil and PowerPoint's pen are still to be tried. Corporate
   security software might block synthetic pen input.
