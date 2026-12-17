@@ -286,6 +286,9 @@ fn handle_bridge(stream: TcpStream, ctx: &Ctx) -> io::Result<()> {
                 let monitor = json_field(&t, "monitor").and_then(|m| m.parse().ok()).unwrap_or(0);
                 ctx.injector.lock().unwrap().configure(mode, monitor);
             }
+            Ok(Message::Text(t)) if t.contains("\"type\":\"locate\"") => {
+                ctx.injector.lock().unwrap().locate();
+            }
             Ok(Message::Close(_)) => break,
             Ok(_) => {}
             Err(tungstenite::Error::Io(e))
@@ -314,7 +317,7 @@ fn monitors_json(inj: &Injector) -> String {
     let list: Vec<String> = inj
         .monitors
         .iter()
-        .map(|m| format!("{{\"w\":{},\"h\":{},\"primary\":{}}}", m.w, m.h, m.primary))
+        .map(|m| format!("{{\"x\":{},\"y\":{},\"w\":{},\"h\":{},\"primary\":{}}}", m.x, m.y, m.w, m.h, m.primary))
         .collect();
     format!("{{\"type\":\"monitors\",\"list\":[{}]}}", list.join(","))
 }

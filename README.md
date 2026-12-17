@@ -113,39 +113,57 @@ the ink or show the shared screen itself, since nobody needs them there: **Show 
 
 ## Known bugs and limits
 
-### The pointer is off when you share a window (helper mode)
+### The pointer is off when you share a window (helper mode): mitigated, not fully fixed
 
 <p align="center">
   <img src="./assets/readme/bug-window-share.svg" width="100%" alt="Left: share the whole monitor you picked, and a touch on the iPad lands on the same spot on the monitor. Right: share one window, and the iPad shows only the window, but the touch is mapped onto the whole monitor, so the pointer lands somewhere else.">
 </p>
 
-The helper maps the iPad onto the *whole* monitor you pick under **Windows input**. But once you
-share a screen, the iPad's drawing area takes the shape and content of what you shared. Share one
-window, and the iPad shows that window while your touch still lands on monitor coordinates. The same
-happens if you share a different monitor from the one you picked.
+The helper maps the iPad onto a *whole* monitor. Share one window, and the iPad shows that window
+while your touch still lands on monitor coordinates. A browser page can't learn where a shared window
+sits on screen, so window shares can't be mapped correctly.
 
-- **Workaround:** in helper mode, share the **whole monitor** you picked under **Windows input**, or
-  don't share a preview at all. The laptop page now says so when the helper is running.
-- **Web only is not affected:** the laptop page draws over the same picture it sends to the iPad.
-- **Not fixed yet.** A possible fix: when the helper is active, check what was shared
-  (`displaySurface`) and warn unless it is a monitor, or ask the browser for a monitor in the first
-  place.
+What the laptop page does about it since v3.2:
 
-### Monitor numbers don't match Windows (helper mode)
+- In helper mode, the share picker opens on whole monitors.
+- When you share a monitor, the page picks the helper monitor with the same size for you, so
+  sharing a different monitor from the one picked no longer puts the pointer off. If several
+  monitors have that size, it asks you to pick.
+- When you share a window anyway, a red note says the pointer will be off and to share the monitor.
 
-The helper lists monitors in the order Windows reports them, not with the numbers in Windows' Display
-settings, so **Monitor 1** may be your second screen. Each entry shows only the resolution and
-"(main)", so two monitors of the same size look identical.
+Web only is not affected: the laptop page draws over the same picture it sends to the iPad.
 
-- **Workaround:** pick a monitor, draw a short stroke on the iPad, and watch which screen the pointer
-  moves on. The main display is marked "(main)".
-- **Not fixed yet.** A possible fix: label each monitor by its position (left, right) or by Windows'
-  own display name, or flash its number on that screen when you pick it.
+### The line shows up away from the pointer when you share this page's own screen
+
+On a laptop with one screen, sharing "the monitor you picked" also shares the laptop page itself. The
+pointer lands in the right place, but the ink *this page* draws sits in its own small preview area.
+So on that screen and on the iPad, the line appears shrunk and shifted, away from the pointer.
+
+- **This is not a mapping error:** a web page can only draw inside its own window. With the helper,
+  the ink is meant to come from the app under the pointer (PowerPoint's pen), so leave **Show ink on
+  this page** off and keep the page behind PowerPoint.
+- **Since v3.2** the laptop page says so when it looks like you shared its own screen. It can't be
+  certain: it compares the shared size with the size of the screen it's on.
+- **If the line is off inside the page's own preview** (with **Also show it on this page** on), that
+  is a real bug, reported on a laptop with several monitors. Suspected cause, not yet confirmed on
+  hardware: the browser's low-latency canvas, combined with monitors at different Windows scaling. The
+  ink canvas wasn't rebuilt when the page moved to a monitor with other scaling, and a low-latency
+  canvas may skip the scaling that would otherwise hide that. Since v3.2 the low-latency canvas is
+  off (add `?lowlatency` to the address to get it back) and the canvas is rebuilt when the scaling
+  changes. If it still happens, **Copy report** now includes a "Laptop drawing area" line with the
+  sizes that must agree.
+
+### Monitor numbers (helper mode): fixed in v3.2
+
+The list used to say **Monitor 1**, **Monitor 2** in an order that didn't match Windows' Display
+settings. It now names each monitor by where it sits next to the main one (**Main**, **Left**,
+**Right**, **Above**, **Below**), and picking one moves the pointer to its middle so you can see
+which screen it is.
 
 ### Other limits
 
-- **The laptop page waits indefinitely** if the link never forms. The iPad gives up after 25 s and
-  shows what went wrong; then click **Start over** on the laptop.
+- **The laptop page gives up** 25 s after the iPad starts connecting without success, the same as the
+  iPad, or after 3 minutes if the iPad never read its code. Before v3.2 it waited indefinitely.
 - **One cursor (helper):** the Pencil moves the Windows pointer. Don't use the mouse at the same
   time.
 - **Apps running as administrator** can't receive the helper's input. Windows blocks that.

@@ -109,6 +109,18 @@ impl Injector {
         self.in_range = false;
     }
 
+    /// Moves the pointer to the middle of the chosen monitor, so the user sees which one it is.
+    /// A plain mouse move, whatever the mode: the user asked for it by picking a monitor.
+    pub fn locate(&mut self) {
+        self.release();
+        let Some(m) = self.monitors.get(self.monitor) else { return };
+        let (x, y) = (m.x + m.w / 2, m.y + m.h / 2);
+        self.last = (x, y);
+        if let Err(e) = sys::inject_mouse(x, y, 0) {
+            self.error = Some(e);
+        }
+    }
+
     /// x, y and pressure are 0..=65535, as sent by the iPad page.
     pub fn point(&mut self, kind: u16, x: u16, y: u16, p: u16) {
         let Some(m) = self.monitors.get(self.monitor) else { return };
@@ -435,6 +447,21 @@ mod tests {
         assert_eq!(flags[flags.len() - 2..], [FLAG_INRANGE | FLAG_UP, FLAG_UPDATE]);
         inj.point(MOVE, 200, 200, 30000);
         assert_eq!(take()[0].1, FLAG_INRANGE | FLAG_UPDATE, "after release a move is only a hover");
+    }
+
+    #[test]
+    fn locate_moves_the_mouse_to_the_middle() {
+        let _g = serial();
+        let _ = take();
+        let mut inj = Injector::new();
+        inj.configure(Mode::Pen, 0);
+        inj.point(DOWN, 0, 0, 30000);
+        let _ = take();
+        inj.locate();
+        let log = take();
+        assert_eq!(log[0].1, FLAG_INRANGE | FLAG_UP, "lifts a pressed pen first");
+        assert_eq!(*log.last().unwrap(), ('m', 0, -960, 540, 0), "middle of the left monitor");
+        assert_eq!(inj.injected, 4, "only pen frames count as injected input, not the locate move");
     }
 
     #[test]

@@ -11,7 +11,11 @@ const HELPER = window.INKBRIDGE_HELPER || null;
 const padUrl = HELPER ? HELPER.padUrl : new URL('pad.html', location.href).href;
 $('#version').textContent = `v${VERSION}${HELPER ? ` · helper ${HELPER.version}` : ''}`;
 
-const ink = new Ink($('#canvas'), { lowLatency: true });
+// The low-latency ("desynchronized") canvas can skip the browser's compositor. It saves at most one
+// frame, the network delay is far bigger, and on some PCs it is suspected of drawing in the wrong
+// place, so it is off unless the address ends in ?lowlatency.
+const lowLatency = new URLSearchParams(location.search).has('lowlatency');
+const ink = new Ink($('#canvas'), { lowLatency });
 
 // What this page itself shows: the ink and the shared screen. Web only: this page is what viewers
 // see, so both start on. With the helper, the app under the pointer draws the ink and nobody needs
@@ -25,7 +29,7 @@ $('#pageInk').checked = pageInk;
 $('#pagePreview').checked = pagePreview;
 const inkHint = () => {
   $('#inkHint').textContent = HELPER
-    ? (pageInk ? 'Drawn here as well as in the app under the pointer.' : 'The app under the pointer draws the ink.')
+    ? (pageInk ? 'Drawn here as a small copy of the monitor, not under the pointer. The app under the pointer draws the real ink.' : 'The app under the pointer draws the ink.')
     : (pageInk ? 'Viewers see this ink when you share this window.' : 'Off: nothing you draw shows on this page.');
 };
 inkHint();
@@ -34,10 +38,27 @@ $('#pageInk').onchange = (e) => {
   save('pageInk', pageInk);
   if (!pageInk) ink.clear();
   inkHint();
+  if (sharing()) checkShare();
 };
 let aspect = 16 / 9;
 const layout = () => { fit($('#surface'), $('#stage'), aspect); ink.resize(); };
-addEventListener('resize', layout);
+// Follow the stage itself, not only the window, and at most once a frame: a window drag fires many
+// resizes, and each one redraws every stroke.
+let layoutQueued = false;
+const sizes = new ResizeObserver(() => {
+  if (layoutQueued) return;
+  layoutQueued = true;
+  requestAnimationFrame(() => { layoutQueued = false; layout(); });
+});
+sizes.observe($('#stage'));
+// Moving the window to a monitor with other Windows scaling changes the canvas's size in device
+// pixels, often without any resize. The ink canvas must then be rebuilt: one whose pixels don't
+// match the screen is scaled on the way out, and a low-latency canvas may skip that scaling, which
+// puts the ink in the wrong place.
+try { sizes.observe($('#canvas'), { box: 'device-pixel-content-box' }); } catch { /* older browser */ }
+(function watchPixelRatio() { // the same news by another route, for browsers without the above
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { layout(); watchPixelRatio(); }, { once: true });
+})();
 layout();
 
 const tl = new Timeline();
@@ -48,7 +69,7 @@ function freshState() {
   st = {
     webcam: 'not tested', camDuringGather: false, localKinds: '-', remoteKinds: '-', scanSec: NaN,
     rtc: 'not started', scannedAt: 0, connectMs: NaN, path: '-', lastPath: '-', diag: '-', answerSetup: '-', inkCount: 0, inkRate: 0,
-    capture: st?.capture || 'not tested', captureInfo: st?.captureInfo || '', pad: null, shownAt: 0,
+    capture: st?.capture || 'not tested', captureInfo: st?.captureInfo || '', pad: null, shownAt: 0, ipadSeenAt: 0,
   };
 }
 freshState();
@@ -211,6 +232,7 @@ function setupPeer(me) {
     st.rtc = me.connectionState;
     if (me.connectionState === 'connected') {
       if (Number.isNaN(st.connectMs)) st.connectMs = performance.now() - st.scannedAt;
+      $('#failBoth').hidden = true;
       $('#share').disabled = false;
       stopCamera();
       route('done');
@@ -274,6 +296,27 @@ function setupPeer(me) {
 
 let bridge = null, monitors = [];
 const mode = () => document.querySelector('input[name="mode"]:checked').value;
+const sharing = () => !!(stream && stream.active);
+
+/** "Main", "Left", "Right", "Above", "Below": where each monitor sits relative to the main one. */
+function monitorLabels(list) {
+  const main = list.find((m) => m.primary) || list[0];
+  const cx = (m) => m.x + m.w / 2, cy = (m) => m.y + m.h / 2;
+  const names = list.map((m) => {
+    if (m === main) return 'Main';
+    if (m.x === undefined) return 'Other';
+    const dx = cx(m) - cx(main), dy = cy(m) - cy(main);
+    return Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 'Left' : 'Right') : (dy < 0 ? 'Above' : 'Below');
+  });
+  // Two monitors on the same side: number them from left to right (the list is in that order).
+  return names.map((n, i) => (names.filter((x) => x === n).length > 1 ? `${n} ${names.slice(0, i + 1).filter((x) => x === n).length}` : n));
+}
+
+/** Without a preview, the drawing area takes the shape of the monitor the Pencil drives. */
+function monitorAspect() {
+  const m = monitors[+$('#monitor').value];
+  if (m && !sharing()) { aspect = m.w / m.h; layout(); }
+}
 
 function sendAspect() {
   const m = monitors[+$('#monitor').value];
@@ -291,6 +334,7 @@ function connectHelper() {
   const sendConfig = () => {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'config', monitor: +$('#monitor').value || 0, mode: mode() }));
     sendAspect();
+    monitorAspect();
   };
   const open = () => {
     ws = new WebSocket(`ws://${location.host}/bridge?k=${encodeURIComponent(HELPER.token)}`);
@@ -300,16 +344,18 @@ function connectHelper() {
       if (m.type === 'monitors') {
         monitors = m.list;
         const prev = $('#monitor').value;
+        const names = monitorLabels(m.list);
         $('#monitor').replaceChildren(...m.list.map((x, i) => {
           const o = document.createElement('option');
           o.value = i;
-          o.textContent = `Monitor ${i + 1}: ${x.w} × ${x.h}${x.primary ? ' (main)' : ''}`;
+          o.textContent = `${names[i]}: ${x.w} × ${x.h}`;
           return o;
         }));
         if (prev !== '' && +prev < m.list.length) $('#monitor').value = prev;
         else $('#monitor').value = Math.max(0, m.list.findIndex((x) => x.primary));
         controls(true);
         sendConfig();
+        if (sharing()) checkShare();
       } else if (m.type === 'status') {
         $('#winstat').className = `small ${m.error ? 'bad' : 'muted'}`;
         $('#winstat').textContent = m.error
@@ -324,17 +370,72 @@ function connectHelper() {
       setTimeout(open, 1500);
     };
   };
-  $('#monitor').onchange = sendConfig;
+  // Picking a monitor moves the pointer to its middle, so you see which screen it is.
+  const locate = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'locate' })); };
+  $('#monitor').onchange = () => { sendConfig(); locate(); if (sharing()) checkShare(); };
   document.querySelectorAll('input[name="mode"]').forEach((r) => { r.onchange = sendConfig; });
   open();
-  return { point: (buf) => ws && ws.readyState === 1 && ws.send(buf) };
+  return { point: (buf) => ws && ws.readyState === 1 && ws.send(buf), config: sendConfig };
 }
 if (HELPER) {
   bridge = connectHelper();
   // The helper maps the iPad onto the whole monitor picked above, so a shared window would put the
   // pointer off (the iPad would show the window).
-  $('#cap').textContent = 'Share the monitor you picked above, so your Pencil lands where you see it. Don\'t share a single window.';
+  $('#cap').textContent = 'Share a whole monitor, so your Pencil lands where you see it. The monitor above then follows it.';
 }
+
+/**
+ * Checks what was shared against what the Pencil drives, and says what to fix. Two things go wrong:
+ * - Helper: the Pencil is mapped onto a whole monitor. A shared window, or another monitor, puts the
+ *   pointer somewhere else than the iPad shows. A shared monitor is matched to the helper's list by
+ *   its size, and picked for you when the match is unique.
+ * - Either mode: sharing the screen this page is on. The page then shows up inside the preview, and
+ *   the ink this page draws shows up there as a small copy, away from where you pressed.
+ */
+function checkShare() {
+  const warn = [];
+  const set = stream.getVideoTracks()[0].getSettings();
+  const surface = set.displaySurface;
+  if (HELPER) {
+    if (surface && surface !== 'monitor') {
+      warn.push('You shared a window, but the Pencil drives a whole monitor, so the pointer lands away from what the iPad shows. Stop sharing and share the whole monitor instead.');
+    } else if (surface === 'monitor' && monitors.length) {
+      const near = (a, b) => Math.abs(a - b) <= 2;
+      const hits = monitors.map((m, i) => (near(m.w, set.width) && near(m.h, set.height) ? i : -1)).filter((i) => i >= 0);
+      const cur = +$('#monitor').value;
+      if (hits.length === 1 && hits[0] !== cur) {
+        $('#monitor').value = hits[0];
+        bridge.config();
+        toast(`Pencil now drives the ${$('#monitor').selectedOptions[0].textContent.split(':')[0].toLowerCase()} monitor`);
+      } else if (!hits.length) {
+        warn.push(`The shared screen (${set.width} × ${set.height}) matches none of the monitors above. Check that the monitor above is the one you shared.`);
+      } else if (hits.length > 1 && !hits.includes(cur)) {
+        warn.push('Several monitors have this size. Pick the one you shared above.');
+      }
+    }
+  }
+  // This page's screen, in device pixels. Only a monitor share can contain it.
+  const dpr = devicePixelRatio || 1;
+  const close = (a, b) => Math.abs(a - b) <= 0.03 * b;
+  // With the helper reporting a single monitor, there is no doubt: it is this page's screen.
+  const onlyScreen = HELPER && surface === 'monitor' && monitors.length === 1;
+  const ownScreen = onlyScreen || (surface === 'monitor' && close(screen.width * dpr, set.width) && close(screen.height * dpr, set.height));
+  const inkMisplaced = HELPER && ownScreen && pageInk;
+  if (ownScreen && (pageInk || !HELPER)) {
+    warn.push(HELPER
+      ? `${onlyScreen ? 'This laptop has one screen, so you shared' : 'You probably shared'} the screen this page is on. The pointer lands in the right place, but the ink this page draws stays in its own small preview, so it shows up away from the pointer. Turn ink on this page off, and keep this page behind PowerPoint: PowerPoint's pen draws the ink under the pointer.`
+      : 'You probably shared the screen this page is on. The iPad then sees this page inside itself, and your ink shows up away from where you pressed. Share PowerPoint\'s window instead.');
+  }
+  $('#cap').className = warn.length ? 'small' : 'small ok'; // no green "all good" above a warning
+  $('#capWarn').hidden = !warn.length;
+  $('#capWarnText').textContent = warn.join(' ');
+  $('#inkOff').hidden = !inkMisplaced;
+}
+$('#inkOff').onclick = () => {
+  $('#pageInk').checked = false;
+  $('#pageInk').dispatchEvent(new Event('change')); // saves it and re-checks the share
+  toast('Ink on this page is off');
+};
 
 // ---- Screen preview to the iPad -------------------------------------------------------
 
@@ -342,7 +443,13 @@ $('#share').disabled = true;
 $('#share').onclick = async () => {
   let s;
   try {
-    s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 15 } }, audio: false });
+    s = await navigator.mediaDevices.getDisplayMedia({
+      // With the helper, a whole monitor is what works, so the picker opens on monitors.
+      video: { frameRate: { ideal: 15, max: 15 }, ...(HELPER ? { displaySurface: 'monitor' } : {}) },
+      audio: false,
+      selfBrowserSurface: 'exclude', // this tab would show itself forever
+      monitorTypeSurfaces: 'include',
+    });
   } catch (e) {
     st.capture = `failed: ${e.name}`;
     $('#cap').className = 'small bad';
@@ -365,16 +472,26 @@ $('#share').onclick = async () => {
   $('#cap').textContent = 'Showing your screen on the iPad.';
   $('#share').hidden = true;
   $('#stopshare').hidden = false;
+  checkShare();
   track.onended = () => {
     $('#cap').className = 'small';
     $('#cap').textContent = 'Sharing stopped. The iPad keeps the last picture.';
+    $('#capWarn').hidden = true;
+    monitorAspect();
     $('#share').hidden = false;
     $('#stopshare').hidden = true;
   };
   if (pc) {
-    const sender = pc.getSenders().find((x) => x.track && x.track.kind === 'video');
+    let sender = pc.getSenders().find((x) => x.track && x.track.kind === 'video');
     if (sender) await sender.replaceTrack(track);
-    else pc.addTrack(track, s);
+    else sender = pc.addTrack(track, s);
+    // Slides are text: keep the resolution and drop frames when the network is short, not the
+    // other way round.
+    try {
+      const p = sender.getParameters();
+      p.degradationPreference = 'maintain-resolution';
+      await sender.setParameters(p);
+    } catch { /* not supported: the browser's default */ }
   }
   render();
 };
@@ -394,20 +511,46 @@ $('#clear').onclick = () => {
   toast('Ink cleared');
 };
 
+$('#details').addEventListener('toggle', () => render());
 $('#copy').onclick = async () => {
+  $('#report').value = report();
   try { await navigator.clipboard.writeText($('#report').value); }
   catch { $('#report').select(); document.execCommand('copy'); }
   $('#copied').textContent = 'Copied.';
   setTimeout(() => { $('#copied').textContent = ''; }, 2000);
 };
 
+// The laptop can't see the iPad read its code, but it sees the iPad's first connection checks.
+// From then on it gives the link as long as the iPad does; with no sign of the iPad at all, it gives
+// up after a few minutes. A link that comes up later still switches to drawing.
+const IPAD_GIVE_UP_S = 25, NO_IPAD_GIVE_UP_S = 180;
 let lastInk = 0;
 setInterval(async () => {
   st.inkRate = st.inkCount - lastInk;
   lastInk = st.inkCount;
-  st.path = await describePath(pc);
+  const me = pc;
+  let stats = null; // one stats call for everything below
+  try { stats = me ? await me.getStats() : null; } catch { return; } // closed meanwhile
+  const info = await linkInfo(me, stats);
+  st.path = await describePath(me, stats);
   if (!/^(no connection|not connected)$/.test(st.path)) st.lastPath = st.path;
-  st.diag = await diagnose(pc);
+  st.diag = await diagnose(me, info);
+  if (me && me === pc && view === 'answer') {
+    const now = performance.now();
+    if (info.reqIn > 0 && !st.ipadSeenAt) st.ipadSeenAt = now;
+    const tooLong = st.ipadSeenAt ? now - st.ipadSeenAt > IPAD_GIVE_UP_S * 1000 : now - st.scannedAt > NO_IPAD_GIVE_UP_S * 1000;
+    if (tooLong) {
+      stopCamera();
+      const c = failureCause(info, 'iPad');
+      route('turn', true);
+      fail(st.ipadSeenAt ? c.title : 'The iPad didn\'t read this code', st.ipadSeenAt ? c.text : `Nothing came from the iPad for ${NO_IPAD_GIVE_UP_S / 60} minutes.`, [
+        'Tap "The laptop shows a code: scan it" on the iPad and point its back camera at this screen.',
+        'Put both devices on the same Wi-Fi. Guest networks often keep devices apart.',
+        'Turn the VPN off on the laptop, or try with it on if it was off.',
+      ]);
+      $('#failBoth').hidden = false;
+    }
+  }
   render();
 }, 1000);
 
@@ -431,11 +574,27 @@ function render() {
   $('#rtc').className = st.rtc === 'connected' ? 'ok' : st.rtc === 'failed' ? 'bad' : '';
   $('#path').textContent = st.path;
   $('#inkrx').textContent = `${st.inkCount} points (${st.inkRate}/s now)`;
+  // The report is only read when Details is open (Copy report builds it then too). Rewriting it every
+  // second would also wipe a selection in it.
+  if ($('#details').open) $('#report').value = report();
+}
 
+/** Sizes that must agree for the ink to sit on the preview; a mismatch here explains an offset. */
+function drawingInfo() {
+  const r = $('#surface').getBoundingClientRect(), c = $('#canvas'), v = $('#video');
+  return [
+    `${Math.round(r.width)}x${Math.round(r.height)} css px at ${devicePixelRatio} px/css px`,
+    `ink canvas ${c.width}x${c.height}`,
+    `preview ${v.videoWidth ? `${v.videoWidth}x${v.videoHeight}` : 'not shown'}`,
+    `low-latency ${lowLatency ? 'on' : 'off'}`,
+  ].join(', ');
+}
+
+function report() {
   const p = st.pad;
   const sent = p ? p.sent : 0;
   const loss = sent ? `${(100 * (1 - Math.min(st.inkCount, sent) / sent)).toFixed(2)} %` : '-';
-  $('#report').value = [
+  return [
     `InkBridge v${VERSION} report (${new Date().toISOString().slice(0, 10)})${HELPER ? `, helper ${HELPER.version}` : ''}`,
     `Laptop browser: ${navigator.userAgent}`,
     `iPad browser:   ${p ? p.ua : '-'}`,
@@ -458,6 +617,7 @@ function render() {
       `${p ? p.rateHz : '-'} points/s while drawing, coalesced events ${yes(p?.coalesced)}`,
     `   iPad page secure (https):  ${yes(p?.secure)}, display ${p?.display ?? '-'}, ink shown on iPad ${yes(p?.showInk)}`,
     `4. Screen capture on laptop:  ${st.capture}${st.captureInfo ? ` (${st.captureInfo})` : ''}`,
+    `   Laptop drawing area:       ${drawingInfo()}`,
     `   Preview shown on iPad:     ${p?.video ? `${p.video.w}x${p.video.h} at ${p.video.fps} fps` : 'no'}`,
   ].join('\n');
 }

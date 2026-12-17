@@ -36,5 +36,11 @@
     try { (await realGUM({ video: true })).getTracks().forEach((t) => t.stop()); } catch {}
     return cam.captureStream(20);
   };
-  md.getDisplayMedia = async () => slide.captureStream(15);
+  // A real capture reports what was shared; window.__surface picks it ('monitor' by default).
+  md.getDisplayMedia = async () => {
+    const st = slide.captureStream(15);
+    const t = st.getVideoTracks()[0], get = t.getSettings.bind(t);
+    t.getSettings = () => ({ ...get(), width: 1920, height: 1080, displaySurface: window.__surface || 'monitor' });
+    return st;
+  };
 })();
