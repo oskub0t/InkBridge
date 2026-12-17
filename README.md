@@ -144,14 +144,12 @@ So on that screen and on the iPad, the line appears shrunk and shifted, away fro
   this page** off and keep the page behind PowerPoint.
 - **Since v3.2** the laptop page says so when it looks like you shared its own screen. It can't be
   certain: it compares the shared size with the size of the screen it's on.
-- **If the line is off inside the page's own preview** (with **Also show it on this page** on), that
-  is a real bug, reported on a laptop with several monitors. Suspected cause, not yet confirmed on
-  hardware: the browser's low-latency canvas, combined with monitors at different Windows scaling. The
-  ink canvas wasn't rebuilt when the page moved to a monitor with other scaling, and a low-latency
-  canvas may skip the scaling that would otherwise hide that. Since v3.2 the low-latency canvas is
-  off (add `?lowlatency` to the address to get it back) and the canvas is rebuilt when the scaling
-  changes. If it still happens, **Copy report** now includes a "Laptop drawing area" line with the
-  sizes that must agree.
+- **Line off inside the page's own preview: fixed in v3.2.** With **Also show it on this page** on,
+  the line used to land away from the pointer even inside that preview, on a laptop with several
+  monitors at the same scaling. Turning off the browser's low-latency canvas fixed it on that laptop.
+  It's off by default now; `?lowlatency` at the end of the laptop page's address turns it back on.
+  The page also rebuilds its ink canvas when Windows scaling changes, and **Copy report** has a
+  "Laptop drawing area" line with the sizes that must agree, should an offset come back.
 
 ### Monitor numbers (helper mode): fixed in v3.2
 
@@ -164,6 +162,11 @@ which screen it is.
 
 - **The laptop page gives up** 25 s after the iPad starts connecting without success, the same as the
   iPad, or after 3 minutes if the iPad never read its code. Before v3.2 it waited indefinitely.
+- **Full screen on the iPad can close mid-stroke.** Safari closes full screen on its own gestures
+  (a swipe down, a pinch, its close button), and a hand resting on the glass can set them off. The
+  page claims every touch on the drawing screen to make that less likely, and if it still happens,
+  offers **Back to full screen** at the top. For no browser gestures at all, add InkBridge to the
+  Home Screen and pair from there.
 - **One cursor (helper):** the Pencil moves the Windows pointer. Don't use the mouse at the same
   time.
 - **Apps running as administrator** can't receive the helper's input. Windows blocks that.
