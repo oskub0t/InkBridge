@@ -4,7 +4,7 @@ The laptop page (`host.html`), the iPad page (`pad.html`) and a start page (`ind
 which device this is. Both ends are static web pages: no server, no exe, no account. The devices pair
 by showing each other QR codes.
 
-An earlier prototype (`spike/`) showed that the work laptop blocks **all incoming connections** (a
+An earlier prototype (in the project history) showed that the work laptop blocks **all incoming connections** (a
 managed firewall setting), so the laptop cannot host anything.
 
 **Open it:** https://oskub0t.github.io/InkBridge/
@@ -12,7 +12,7 @@ managed firewall setting), so the laptop cannot host anything.
 ## Use it
 
 The version is under **Details** on the laptop page, and in the iPad's corner menu under
-**Connection details** (currently **3.0**). GitHub Pages caches files for about 10 minutes, so reload
+**Connection details** (currently **3.1**). GitHub Pages caches files for about 10 minutes, so reload
 if an older version shows.
 
 Both pages show the same four steps, with a "You are here" marker:
@@ -33,6 +33,13 @@ Keep the iPad unlocked with Safari in front during pairing. If Teams is using th
 camera off in Teams first. If pairing fails, both pages say what went wrong and show **Try again**;
 the full diagnostics are under **Details**. **Copy report** on the laptop copies a report without IP
 addresses.
+
+### While drawing (laptop)
+
+**Show ink on this page** (under **Ink**) and **Also show it on this page** (under **Preview on the
+iPad**) decide what the laptop page itself shows. Web only, both start on: this page is what viewers
+see. With the helper, both start off: the app under the pointer draws the ink, and the iPad still
+gets the preview. Each choice is remembered. **Stop sharing** ends the preview on the iPad too.
 
 ### While drawing (iPad)
 

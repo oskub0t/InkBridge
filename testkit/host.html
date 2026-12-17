@@ -66,10 +66,13 @@
           <button class="btn" id="share"><svg class="i"><use href="#i-monitor"/></svg>Share a screen…</button>
           <button class="btn" id="stopshare" hidden><svg class="i"><use href="#i-cross"/></svg>Stop sharing</button>
         </div>
+        <label class="switch"><span>Also show it on this page</span><input type="checkbox" id="pagePreview"><span class="knob"></span></label>
       </div>
 
       <div class="group">
         <h3>Ink</h3>
+        <label class="switch"><span>Show ink on this page</span><input type="checkbox" id="pageInk"><span class="knob"></span></label>
+        <p class="small muted" id="inkHint"></p>
         <div class="row"><button class="btn" id="clear"><svg class="i"><use href="#i-erase"/></svg>Clear ink</button></div>
       </div>
       <div class="row"><button class="btn btn-quiet" id="again"><svg class="i"><use href="#i-retry"/></svg>Pair again</button></div>

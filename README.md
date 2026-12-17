@@ -63,7 +63,8 @@ same network.
 3. **Turn the iPad around.** Tap **The laptop shows a code: scan it** and point the back camera at
    the laptop's code. It connects by itself.
 4. **Draw.** The ink shows on the laptop. **Share a screen…** on the laptop shows a preview of that
-   screen on the iPad, so you can see what you draw on.
+   screen on the iPad, so you can see what you draw on. **Stop sharing** ends it, which saves power and
+   network traffic.
 
 If Teams is using the webcam, turn your camera off in Teams first. Both pages show the same four
 steps with a "You are here" marker, and say plainly what went wrong if pairing fails.
@@ -90,7 +91,9 @@ share the laptop page's window in Teams. Viewers see the slide with your ink on 
 rights and no installation. It serves the laptop page at `http://localhost:8787/` and turns each
 Pencil point into Windows pen input with `InjectSyntheticPointerInput`, so PowerPoint's own pen works,
 in a slide show or in Teams' PowerPoint Live. The page then shows a **Windows input** panel: pick the
-monitor where PowerPoint runs, and **Pen**, **Mouse** or **Off**. Get the exe from **Actions** →
+monitor where PowerPoint runs, and **Pen**, **Mouse** or **Off**. With the helper, the laptop page doesn't draw
+the ink or show the shared screen itself, since nobody needs them there: **Show ink on this page** and
+**Also show it on this page** turn them back on. Get the exe from **Actions** →
 **Build helper** → latest run → artifact `inkbridge-helper-windows`, or build it with
 `cargo build --release` in `helper/`.
 
@@ -122,7 +125,7 @@ window, and the iPad shows that window while your touch still lands on monitor c
 happens if you share a different monitor from the one you picked.
 
 - **Workaround:** in helper mode, share the **whole monitor** you picked under **Windows input**, or
-  don't share a preview at all.
+  don't share a preview at all. The laptop page now says so when the helper is running.
 - **Web only is not affected:** the laptop page draws over the same picture it sends to the iPad.
 - **Not fixed yet.** A possible fix: when the helper is active, check what was shared
   (`displaySurface`) and warn unless it is a monitor, or ask the browser for a monitor in the first
@@ -170,7 +173,6 @@ testkit/   the web pages: start page, laptop page, iPad page (deployed to GitHub
 helper/    the Windows helper exe (Rust); embeds the laptop page's files
 e2e/       end-to-end test: pairs two Chromium pages with fake cameras
 docs/      architecture, constraints and test results
-spike/     the first prototype, which showed the laptop blocks all incoming connections
 ```
 
 The pages are plain JavaScript with no build step. To try a change, serve `testkit/` from any static

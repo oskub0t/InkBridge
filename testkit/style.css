@@ -248,6 +248,7 @@ code, pre, textarea { font: 12.5px/1.5 var(--mono); }
 .rail .group { display: grid; gap: 10px; }
 .rail .group p { color: var(--blue-100); }
 .rail .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.rail .switch { display: flex; align-items: center; gap: 12px; min-height: 44px; max-width: 360px; color: #fff; font-weight: 600; cursor: pointer; }
 .status-line { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 750; }
 .status-line .dot { width: 12px; height: 12px; }
 .status-sub { color: var(--blue-100); margin-top: -16px; }

@@ -159,7 +159,7 @@ it.
 
 ## Roadmap
 
-0. **Test kits.** v1 is done (`spike/`); v2 is now (`testkit/`).
+0. **Test kits.** v1 is done (removed; in the git history); v2 is now (`testkit/`).
 1. **MVP (web only):** iPad page and laptop compositor page, QR pairing, Pencil ink with pressure,
    clear and undo, preview on the iPad. ✅ working (`testkit/`); v3 is the redesigned guided UI with an
    iPad full-screen drawing mode.

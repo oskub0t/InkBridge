@@ -250,7 +250,7 @@ export function failureCause(info, peer) {
   return { title: 'The connection failed', text: `The link to the ${peer} could not be kept up.` };
 }
 
-export const VERSION = '3.0';
+export const VERSION = '3.1';
 
 /** Summary of the connection path in use, without revealing addresses. */
 export async function describePath(pc) {

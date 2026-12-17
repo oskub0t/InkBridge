@@ -12,6 +12,29 @@ const padUrl = HELPER ? HELPER.padUrl : new URL('pad.html', location.href).href;
 $('#version').textContent = `v${VERSION}${HELPER ? ` · helper ${HELPER.version}` : ''}`;
 
 const ink = new Ink($('#canvas'), { lowLatency: true });
+
+// What this page itself shows: the ink and the shared screen. Web only: this page is what viewers
+// see, so both start on. With the helper, the app under the pointer draws the ink and nobody needs
+// the picture here, so both start off, which also saves drawing and video decoding on the laptop.
+// Remembered separately for each.
+const prefKey = (k) => `ib.${k}.${HELPER ? 'helper' : 'web'}`;
+const pref = (k) => { try { const v = localStorage.getItem(prefKey(k)); return v === null ? !HELPER : v === '1'; } catch { return !HELPER; } };
+const save = (k, v) => { try { localStorage.setItem(prefKey(k), v ? '1' : '0'); } catch { /* private mode */ } };
+let pageInk = pref('pageInk'), pagePreview = pref('pagePreview');
+$('#pageInk').checked = pageInk;
+$('#pagePreview').checked = pagePreview;
+const inkHint = () => {
+  $('#inkHint').textContent = HELPER
+    ? (pageInk ? 'Drawn here as well as in the app under the pointer.' : 'The app under the pointer draws the ink.')
+    : (pageInk ? 'Viewers see this ink when you share this window.' : 'Off: nothing you draw shows on this page.');
+};
+inkHint();
+$('#pageInk').onchange = (e) => {
+  pageInk = e.target.checked;
+  save('pageInk', pageInk);
+  if (!pageInk) ink.clear();
+  inkHint();
+};
 let aspect = 16 / 9;
 const layout = () => { fit($('#surface'), $('#stage'), aspect); ink.resize(); };
 addEventListener('resize', layout);
@@ -228,7 +251,7 @@ function setupPeer(me) {
       ch.onmessage = (ev) => {
         if (bridge) bridge.point(ev.data); // raw 10-byte point straight to the helper
         const p = decodePoint(ev.data);
-        if (p.kind <= 2) ink.point(p.kind, p.x, p.y, p.p);
+        if (pageInk && p.kind <= 2) ink.point(p.kind, p.x, p.y, p.p);
         st.inkCount++;
       };
     }
@@ -306,7 +329,12 @@ function connectHelper() {
   open();
   return { point: (buf) => ws && ws.readyState === 1 && ws.send(buf) };
 }
-if (HELPER) bridge = connectHelper();
+if (HELPER) {
+  bridge = connectHelper();
+  // The helper maps the iPad onto the whole monitor picked above, so a shared window would put the
+  // pointer off (the iPad would show the window).
+  $('#cap').textContent = 'Share the monitor you picked above, so your Pencil lands where you see it. Don\'t share a single window.';
+}
 
 // ---- Screen preview to the iPad -------------------------------------------------------
 
@@ -330,7 +358,7 @@ $('#share').onclick = async () => {
   aspect = set.width / set.height || 16 / 9;
   layout();
   stream = s;
-  $('#video').srcObject = s;
+  $('#video').srcObject = pagePreview ? s : null;
   st.capture = 'allowed';
   st.captureInfo = `${set.width}x${set.height}, ${set.displaySurface || 'unknown surface'}`;
   $('#cap').className = 'small ok';
@@ -349,6 +377,12 @@ $('#share').onclick = async () => {
     else pc.addTrack(track, s);
   }
   render();
+};
+// The iPad gets the stream either way; this only decides whether this page shows it too.
+$('#pagePreview').onchange = (e) => {
+  pagePreview = e.target.checked;
+  save('pagePreview', pagePreview);
+  $('#video').srcObject = pagePreview && stream && stream.active ? stream : null;
 };
 $('#stopshare').onclick = () => {
   if (stream) stream.getTracks().forEach((t) => { t.stop(); t.onended && t.onended(); });
