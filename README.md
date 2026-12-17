@@ -144,9 +144,14 @@ So on that screen and on the iPad, the line appears shrunk and shifted, away fro
   this page** off and keep the page behind PowerPoint.
 - **Since v3.2** the laptop page says so when it looks like you shared its own screen. It can't be
   certain: it compares the shared size with the size of the screen it's on.
-- **If you think it's a different problem:** v3.2 also turned off the browser's low-latency canvas,
-  which can bypass the normal drawing path. Add `?lowlatency` to the laptop page's address to get the
-  old behaviour back, and tell us if that changes where the line lands.
+- **If the line is off inside the page's own preview** (with **Also show it on this page** on), that
+  is a real bug, reported on a laptop with several monitors. Suspected cause, not yet confirmed on
+  hardware: the browser's low-latency canvas, combined with monitors at different Windows scaling. The
+  ink canvas wasn't rebuilt when the page moved to a monitor with other scaling, and a low-latency
+  canvas may skip the scaling that would otherwise hide that. Since v3.2 the low-latency canvas is
+  off (add `?lowlatency` to the address to get it back) and the canvas is rebuilt when the scaling
+  changes. If it still happens, **Copy report** now includes a "Laptop drawing area" line with the
+  sizes that must agree.
 
 ### Monitor numbers (helper mode): fixed in v3.2
 

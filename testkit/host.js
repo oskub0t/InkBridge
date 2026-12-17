@@ -14,7 +14,8 @@ $('#version').textContent = `v${VERSION}${HELPER ? ` · helper ${HELPER.version}
 // The low-latency ("desynchronized") canvas can skip the browser's compositor. It saves at most one
 // frame, the network delay is far bigger, and on some PCs it is suspected of drawing in the wrong
 // place, so it is off unless the address ends in ?lowlatency.
-const ink = new Ink($('#canvas'), { lowLatency: new URLSearchParams(location.search).has('lowlatency') });
+const lowLatency = new URLSearchParams(location.search).has('lowlatency');
+const ink = new Ink($('#canvas'), { lowLatency });
 
 // What this page itself shows: the ink and the shared screen. Web only: this page is what viewers
 // see, so both start on. With the helper, the app under the pointer draws the ink and nobody needs
@@ -44,11 +45,20 @@ const layout = () => { fit($('#surface'), $('#stage'), aspect); ink.resize(); };
 // Follow the stage itself, not only the window, and at most once a frame: a window drag fires many
 // resizes, and each one redraws every stroke.
 let layoutQueued = false;
-new ResizeObserver(() => {
+const sizes = new ResizeObserver(() => {
   if (layoutQueued) return;
   layoutQueued = true;
   requestAnimationFrame(() => { layoutQueued = false; layout(); });
-}).observe($('#stage'));
+});
+sizes.observe($('#stage'));
+// Moving the window to a monitor with other Windows scaling changes the canvas's size in device
+// pixels, often without any resize. The ink canvas must then be rebuilt: one whose pixels don't
+// match the screen is scaled on the way out, and a low-latency canvas may skip that scaling, which
+// puts the ink in the wrong place.
+try { sizes.observe($('#canvas'), { box: 'device-pixel-content-box' }); } catch { /* older browser */ }
+(function watchPixelRatio() { // the same news by another route, for browsers without the above
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { layout(); watchPixelRatio(); }, { once: true });
+})();
 layout();
 
 const tl = new Timeline();
@@ -569,6 +579,17 @@ function render() {
   if ($('#details').open) $('#report').value = report();
 }
 
+/** Sizes that must agree for the ink to sit on the preview; a mismatch here explains an offset. */
+function drawingInfo() {
+  const r = $('#surface').getBoundingClientRect(), c = $('#canvas'), v = $('#video');
+  return [
+    `${Math.round(r.width)}x${Math.round(r.height)} css px at ${devicePixelRatio} px/css px`,
+    `ink canvas ${c.width}x${c.height}`,
+    `preview ${v.videoWidth ? `${v.videoWidth}x${v.videoHeight}` : 'not shown'}`,
+    `low-latency ${lowLatency ? 'on' : 'off'}`,
+  ].join(', ');
+}
+
 function report() {
   const p = st.pad;
   const sent = p ? p.sent : 0;
@@ -596,6 +617,7 @@ function report() {
       `${p ? p.rateHz : '-'} points/s while drawing, coalesced events ${yes(p?.coalesced)}`,
     `   iPad page secure (https):  ${yes(p?.secure)}, display ${p?.display ?? '-'}, ink shown on iPad ${yes(p?.showInk)}`,
     `4. Screen capture on laptop:  ${st.capture}${st.captureInfo ? ` (${st.captureInfo})` : ''}`,
+    `   Laptop drawing area:       ${drawingInfo()}`,
     `   Preview shown on iPad:     ${p?.video ? `${p.video.w}x${p.video.h} at ${p.video.fps} fps` : 'no'}`,
   ].join('\n');
 }
