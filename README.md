@@ -19,8 +19,9 @@ to install on the iPad, no server, no cloud, and no inbound connection to the la
 
 **Status:** early, and working on real hardware. On the managed work laptop it was built for, the
 two devices connected in about 2.9 s and the delay was not noticeable in use
-([test results](docs/ARCHITECTURE.md#test-results)). The optional Windows helper has run on real
-Windows; see [known bugs](#known-bugs-and-limits).
+([test results](docs/ARCHITECTURE.md#test-results)). The optional Windows helper works on real
+Windows when you draw with a finger on the iPad. The Apple Pencil and the helper's **Pen** mode are
+not tested on real hardware yet. See [known bugs](#known-bugs-and-limits).
 
 ## Who it's for
 
@@ -79,7 +80,7 @@ the laptop.
 | **What you run on the laptop** | The web page in Edge | `inkbridge-helper.exe`, which serves the same page |
 | **Where the ink appears** | On the laptop page, over a preview of the screen you share | In any app: the Pencil drives the real Windows pointer as a pen (or a mouse) |
 | **What you share in Teams** | The laptop page's window | Anything, including PowerPoint Live |
-| **PowerPoint's own pen** | No | Yes |
+| **PowerPoint's own pen** | No | Yes, with **Pen** mode (not tested on real hardware yet) |
 | **Install or admin rights** | None | None: one unsigned exe |
 
 **Web only** is the quickest way in: nothing to download. Share a screen on the laptop page, then
@@ -126,6 +127,17 @@ happens if you share a different monitor from the one you picked.
 - **Not fixed yet.** A possible fix: when the helper is active, check what was shared
   (`displaySurface`) and warn unless it is a monitor, or ask the browser for a monitor in the first
   place.
+
+### Monitor numbers don't match Windows (helper mode)
+
+The helper lists monitors in the order Windows reports them, not with the numbers in Windows' Display
+settings, so **Monitor 1** may be your second screen. Each entry shows only the resolution and
+"(main)", so two monitors of the same size look identical.
+
+- **Workaround:** pick a monitor, draw a short stroke on the iPad, and watch which screen the pointer
+  moves on. The main display is marked "(main)".
+- **Not fixed yet.** A possible fix: label each monitor by its position (left, right) or by Windows'
+  own display name, or flash its number on that screen when you pick it.
 
 ### Other limits
 

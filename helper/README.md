@@ -43,7 +43,8 @@ Or build it yourself: `cargo build --release` in this folder.
 
 1. Run `inkbridge-helper.exe`. The laptop page opens in your browser.
 2. Pair the iPad as on the web page (see `testkit/README.md`). The iPad page is at https://oskub0t.github.io/InkBridge/.
-3. Under **Windows input**, pick the monitor where PowerPoint runs, and keep **Pen** selected.
+3. Under **Windows input**, pick the monitor where PowerPoint runs, and keep **Pen** selected. The
+   numbers may not match Windows' Display settings: draw a short stroke to check which screen it is.
 4. Optional: **Share a screen…** → pick that same monitor, so the iPad shows what you draw on.
 5. Draw. In PowerPoint, choose a pen in the slide show, or on the **Draw** tab.
 
@@ -53,5 +54,8 @@ Or build it yourself: `cargo build --release` in this folder.
 
 - **One cursor:** the Pencil moves the Windows pointer. Don't use the mouse at the same time.
 - **Whole monitor only:** the iPad maps to a whole monitor, not to a single window.
-- **Untested on real hardware:** this version has not run on real Windows yet. Corporate security
-  software might block synthetic input, and only a real run will show that.
+- **Monitor numbers don't match Windows:** the list follows the order Windows reports monitors in,
+  and shows only the resolution and "(main)", so two monitors of the same size look identical.
+- **Pen mode not tested on real hardware yet:** the helper works on real Windows with finger drawing
+  on the iPad. Pen mode, the Apple Pencil and PowerPoint's pen are still to be tried. Corporate
+  security software might block synthetic pen input.

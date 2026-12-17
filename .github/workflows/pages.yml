@@ -2,7 +2,7 @@ name: Deploy test kit to Pages
 
 on:
   push:
-    branches: [main, claude/focused-cerf-79na8c]
+    branches: [main]
     paths: ["testkit/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
