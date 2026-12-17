@@ -1,4 +1,8 @@
-# InkBridge test kit
+# InkBridge test kit v1 (local server)
+
+> **Superseded by [test kit v2](../testkit/README.md).** Result on the work laptop: the exe runs, but
+> a managed firewall setting blocks all incoming connections, so the iPad cannot reach it. Kept for
+> reference and for testing other machines.
 
 A throwaway feasibility test, to run before the real app is built. It answers three questions on
 the actual work laptop and network:

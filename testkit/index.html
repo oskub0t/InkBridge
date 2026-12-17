@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self'">
+<title>InkBridge test kit v2</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="landing">
+  <h1>InkBridge test kit v2</h1>
+  <p>Checks whether an iPad and a locked-down Windows laptop can connect directly on the local network, with
+    no server and nothing to install. Pairing uses QR codes in both directions: the iPad camera reads the
+    laptop screen, and the laptop webcam reads the iPad screen.</p>
+  <a class="btn" href="host.html">💻 I'm the laptop</a>
+  <a class="btn" href="pad.html">✏️ I'm the iPad</a>
+  <p class="dim">These pages are static files. They cannot contact any server (<code>connect-src 'none'</code>);
+    ink and video go directly between your devices, encrypted by WebRTC.
+    Source: <a href="https://github.com/oskub0t/InkBridge">github.com/oskub0t/InkBridge</a></p>
+</div>
+</body>
+</html>

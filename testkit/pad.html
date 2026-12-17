@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'none'; style-src 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>InkBridge test kit v2 - iPad</title>
+<link rel="stylesheet" href="style.css">
+<script src="vendor/jsQR.js"></script>
+<script type="module" src="pad.js"></script>
+</head>
+<body class="pad">
+<div class="stage" id="stage">
+  <div class="surface" id="surface">
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="canvas"></canvas>
+    <div class="hint" id="hint">Draw here with the Apple Pencil.<br>Turn on "Finger" to test without a Pencil.</div>
+  </div>
+</div>
+
+<div class="screen" id="pair">
+  <div class="card">
+    <h1>InkBridge test kit <span class="dim">v2 · iPad</span></h1>
+    <p>On the laptop, open the test kit and click <b>Start pairing</b>. Then:</p>
+    <p><button id="scan" class="big">Scan laptop code</button></p>
+    <p id="pairmsg" class="dim"></p>
+  </div>
+</div>
+
+<div class="screen" id="scanner" hidden>
+  <video id="cam" class="fullcam" autoplay muted playsinline></video>
+  <div class="caption">Point the camera at the big code on the laptop screen.</div>
+</div>
+
+<div class="screen white" id="answer" hidden>
+  <canvas id="qr" class="qrcanvas"></canvas>
+  <div class="caption dark" id="answercap">Hold this screen up to the laptop webcam.</div>
+</div>
+
+<div class="status" id="status">Not connected</div>
+<div class="bar">
+  <button id="finger">Finger: off</button>
+  <button id="clear">Clear</button>
+  <button id="stats">Results</button>
+  <button id="repair">Pair again</button>
+</div>
+<div class="panel" id="panel">
+  <h1>Results</h1>
+  <table class="kv" id="kv"></table>
+  <p class="dim">The full report is on the laptop page. Use "Copy report" there.</p>
+</div>
+</body>
+</html>
