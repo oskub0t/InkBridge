@@ -2,69 +2,161 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'none'; style-src 'self'">
 <meta name="referrer" content="no-referrer">
-<title>InkBridge test kit v2 - laptop</title>
+<title>InkBridge · Laptop</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/atkinson-hyperlegible-next-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="vendor/jsQR.js"></script>
 <script type="module" src="host.js"></script>
 </head>
-<body>
-<div class="host">
-  <div class="side">
-    <h1>InkBridge test kit <span class="dim">v2.2 · laptop</span></h1>
-    <p class="dim">No server: this page cannot send anything to the internet (<code>connect-src 'none'</code>).
-      The iPad and this laptop connect directly on your network.</p>
+<body class="host">
+<div class="app">
+  <aside class="rail">
+    <header class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 21c4-10 9-10 11-5s7 5 11-5" fill="none" stroke="#ffcd00" stroke-width="3.4" stroke-linecap="round"/><circle cx="5" cy="21" r="3.2" fill="#fff"/><circle cx="27" cy="11" r="3.2" fill="#fff"/></svg>
+      <span class="word">InkBridge</span><span class="tag">Laptop</span>
+    </header>
 
-    <h2>1. Pair</h2>
-    <p><button id="start">Start pairing</button> <button id="link">Show iPad page link</button></p>
-    <ol class="dim small">
-      <li>Click <b>Start pairing</b> here, and tap <b>Start pairing</b> on the iPad.</li>
-      <li>Hold the iPad screen up to this laptop's webcam.</li>
-      <li>When a big code appears here, turn the iPad around so its back camera sees it.</li>
-    </ol>
-    <div id="pairmsg" class="dim">Not started.</div>
-    <video id="cam" class="cam" autoplay muted playsinline hidden></video>
+    <section class="panel" id="pairPanel" aria-labelledby="pairTitle">
+      <h2 id="pairTitle">Pairing steps</h2>
+      <ol class="route route-v" id="route">
+        <li data-stop="start"><span class="stop"><svg class="i"><use href="#i-check"/></svg></span>
+          <div><div class="label">Start on both</div><span class="here">You are here</span>
+            <p class="text">Click <b>Start pairing</b>. On the iPad, open InkBridge and tap <b>Start pairing</b> too.</p></div></li>
+        <li data-stop="show"><span class="stop"><svg class="i"><use href="#i-check"/></svg></span>
+          <div><div class="label">Hold the iPad up to the webcam</div><span class="here">You are here</span>
+            <p class="text">This laptop reads the code on the iPad screen.</p></div></li>
+        <li data-stop="turn"><span class="stop"><svg class="i"><use href="#i-check"/></svg></span>
+          <div><div class="label">Turn the iPad to this screen</div><span class="here">You are here</span>
+            <p class="text">The iPad's back camera reads the code shown here. It connects by itself.</p></div></li>
+        <li data-stop="done"><span class="stop"><svg class="i"><use href="#i-check"/></svg></span>
+          <div><div class="label">Draw</div><span class="here">You are here</span>
+            <p class="text" id="doneText">Connected.</p></div></li>
+      </ol>
+    </section>
 
-    <h2>2. Connection</h2>
-    <table class="kv">
-      <tr><td>State</td><td id="rtc">-</td></tr>
-      <tr><td>Path</td><td id="path">-</td></tr>
-      <tr><td>Ink received</td><td id="inkrx">-</td></tr>
-    </table>
+    <section class="panel" id="livePanel" hidden aria-label="Connection">
+      <div class="status-line" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText">Connected to the iPad</span></div>
+      <p class="status-sub" id="statusSub">Draw with the Pencil.</p>
+      <div class="row" id="lostActions" hidden><button class="btn btn-primary" id="again2"><svg class="i"><use href="#i-retry"/></svg>Pair again</button></div>
 
-    <div id="win" hidden>
-      <h2>Windows input</h2>
-      <p class="dim small">The Pencil drives the Windows pointer on this monitor. For accurate aim, share the same
-        monitor below as the iPad preview.</p>
-      <p><select id="monitor"></select>
-        <select id="mode">
-          <option value="pen">Pen (pressure)</option>
-          <option value="mouse">Mouse</option>
-          <option value="off">Off</option>
-        </select></p>
-      <div id="winstat" class="dim">Connecting to the helper...</div>
-    </div>
+      <div class="group" id="win" hidden>
+        <h3>Windows input</h3>
+        <p class="small">The Pencil drives the Windows pointer on this monitor.</p>
+        <label class="field">Monitor
+          <select id="monitor"><option value="">Looking for monitors…</option></select></label>
+        <fieldset class="seg-wrap" id="mode"><legend class="lab">Input</legend>
+          <div class="seg">
+            <label><input type="radio" name="mode" value="pen" checked><span>Pen</span></label>
+            <label><input type="radio" name="mode" value="mouse"><span>Mouse</span></label>
+            <label><input type="radio" name="mode" value="off"><span>Off</span></label>
+          </div>
+        </fieldset>
+        <p class="small muted" id="winstat" role="status" aria-live="polite">Connecting to the helper…</p>
+        <p class="small muted">Use <b>Mouse</b> if an app ignores the pen.</p>
+      </div>
 
-    <h2>3. Optional: screen preview to the iPad</h2>
-    <p><button id="share" disabled>Share a window or screen</button> <button id="clear">Clear ink</button></p>
-    <div id="cap" class="dim">Available once connected. Don't pick this browser window itself.</div>
+      <div class="group">
+        <h3>Preview on the iPad</h3>
+        <p class="small" id="cap">Share PowerPoint's monitor or window, so you see it under your Pencil. Don't pick this browser window.</p>
+        <div class="row">
+          <button class="btn" id="share"><svg class="i"><use href="#i-monitor"/></svg>Share a screen…</button>
+          <button class="btn" id="stopshare" hidden><svg class="i"><use href="#i-cross"/></svg>Stop sharing</button>
+        </div>
+      </div>
 
-    <h2>Results</h2>
-    <p><button id="copy">Copy report</button> <span id="copied" class="dim"></span></p>
-    <textarea id="report" readonly></textarea>
-  </div>
-  <div class="stage" id="stage">
+      <div class="group">
+        <h3>Ink</h3>
+        <div class="row"><button class="btn" id="clear"><svg class="i"><use href="#i-erase"/></svg>Clear ink</button></div>
+      </div>
+      <div class="row"><button class="btn btn-quiet" id="again"><svg class="i"><use href="#i-retry"/></svg>Pair again</button></div>
+    </section>
+
+    <div class="grow"></div>
+    <details class="details" id="details">
+      <summary>Details</summary>
+      <div class="body">
+        <table class="kv">
+          <tr><td>State</td><td id="rtc">-</td></tr>
+          <tr><td>Path</td><td id="path">-</td></tr>
+          <tr><td>Ink received</td><td id="inkrx">-</td></tr>
+        </table>
+        <div class="row"><button class="btn" id="copy"><svg class="i"><use href="#i-copy"/></svg>Copy report</button> <span id="copied" class="small muted" role="status"></span></div>
+        <textarea id="report" readonly aria-label="Connection report"></textarea>
+        <p class="version">InkBridge <span id="version"></span>. Everything stays on your local network: this page cannot contact any server.</p>
+      </div>
+    </details>
+  </aside>
+
+  <main class="stage" id="stage">
     <div class="surface" id="surface">
-      <video id="video" autoplay muted playsinline></video>
-      <canvas id="canvas"></canvas>
-      <div class="hint" id="hint">Ink drawn on the iPad appears here.</div>
+      <video id="video" autoplay muted playsinline aria-label="Screen preview"></video>
+      <canvas id="canvas" aria-label="Ink from the iPad"></canvas>
+      <div class="hint" id="hint"><svg class="i"><use href="#i-pen"/></svg>Ink from the iPad appears here.</div>
     </div>
-    <div class="qrbox" id="qrbox" hidden>
-      <canvas id="qr" class="qrcanvas"></canvas>
-      <div id="qrcap">Scan this with the iPad</div>
-    </div>
-  </div>
+
+    <section class="pane" id="pWelcome">
+      <div class="picto" aria-hidden="true"><svg class="i"><use href="#i-ipad-code"/></svg><svg class="i arrow"><use href="#i-arrow"/></svg><svg class="i"><use href="#i-webcam"/></svg></div>
+      <h1 class="lead">Pair your iPad</h1>
+      <p>Two codes, two cameras, about ten seconds. Nothing leaves your local network.</p>
+      <div class="actions">
+        <button class="btn btn-primary btn-big" id="start">Start pairing</button>
+        <button class="btn btn-big" id="link"><svg class="i"><use href="#i-link"/></svg>Open InkBridge on the iPad</button>
+      </div>
+      <p class="small muted" id="startErr" role="alert"></p>
+    </section>
+
+    <section class="pane camview" id="pScan" hidden>
+      <video id="cam" autoplay muted playsinline aria-label="Webcam view"></video>
+      <div class="frame" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+      <div class="cam-head">
+        <h1>Hold the iPad's code up to this webcam</h1>
+        <p>About 30 cm away, code inside the yellow frame. Tap <b>Start pairing</b> on the iPad first.</p>
+      </div>
+      <div class="cam-foot">
+        <ul class="tips" id="tips" hidden>
+          <li>Turn the iPad's brightness up and tilt it to avoid glare.</li>
+          <li>Move it a little closer or further away.</li>
+          <li>Is the code on the iPad? Tap <b>Start pairing</b> there.</li>
+        </ul>
+        <span></span>
+        <button class="btn" id="cancel">Cancel</button>
+      </div>
+    </section>
+
+    <section class="pane on-paper answer" id="pAnswer" hidden>
+      <div class="picto" aria-hidden="true"><svg class="i"><use href="#i-ipad-back"/></svg><svg class="i arrow"><use href="#i-arrow"/></svg><svg class="i"><use href="#i-laptop-code"/></svg></div>
+      <h1>Now turn the iPad around. Its back camera reads this code.</h1>
+      <canvas id="qr" class="qrcanvas" role="img" aria-label="Pairing code for the iPad's back camera"></canvas>
+      <p class="small" id="answerWait" role="status" aria-live="polite">Waiting for the iPad…</p>
+      <button class="btn btn-quiet" id="restart"><svg class="i"><use href="#i-retry"/></svg>Start over</button>
+      <span class="cam-label">Webcam</span>
+    </section>
+
+    <section class="pane" id="pFail" hidden>
+      <div class="failcard" role="alert">
+        <span class="badge"><svg class="i"><use href="#i-cross"/></svg><span id="failBadge">Not connected</span></span>
+        <h1 id="failTitle">The connection failed</h1>
+        <p id="failText"></p>
+        <ul id="failTips"></ul>
+        <div class="actions"><button class="btn btn-primary btn-big" id="retry"><svg class="i"><use href="#i-retry"/></svg>Try again</button></div>
+        <p class="small muted" id="failBoth">Tap <b>Try again</b> on the iPad too. The full report is under <b>Details</b>.</p>
+      </div>
+    </section>
+
+    <section class="pane on-paper linkpane" id="pLink" hidden>
+      <div class="picto" aria-hidden="true"><svg class="i"><use href="#i-ipad-back"/></svg><svg class="i arrow"><use href="#i-arrow"/></svg><svg class="i"><use href="#i-laptop-code"/></svg></div>
+      <h1>Scan this with the iPad's Camera app</h1>
+      <canvas id="linkqr" class="qrcanvas" role="img" aria-label="Link to the iPad page"></canvas>
+      <p>Or type the address in Safari: <span class="url" id="padUrl"></span></p>
+      <button class="btn btn-big" id="linkDone">Done</button>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"><svg class="i"><use href="#i-check"/></svg><span id="toastText"></span></div>
+  </main>
 </div>
 </body>
 </html>

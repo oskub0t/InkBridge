@@ -14,8 +14,8 @@ iPad (GitHub Pages page) ══ direct WebRTC link ══▶ laptop page (served
                                            inkbridge-helper.exe ──▶ Windows pen / mouse input
 ```
 
-- **Serves the laptop page.** It is the test kit's laptop page, embedded in the exe, at
-  `http://localhost:8787/`. Pairing and the WebRTC link work exactly as in the test kit.
+- **Serves the laptop page.** It is InkBridge's laptop page, embedded in the exe, at
+  `http://localhost:8787/`. Pairing and the WebRTC link work exactly as on the web page.
 - **Pen mode (default):** `InjectSyntheticPointerInput` creates a virtual pen, so apps see a real pen with
   pressure, as with a Surface Pen. On iPads with Pencil hover, the Windows pointer follows the Pencil
   before it touches the screen.
@@ -42,9 +42,9 @@ Or build it yourself: `cargo build --release` in this folder.
 ## Use it
 
 1. Run `inkbridge-helper.exe`. The laptop page opens in your browser.
-2. Pair the iPad as in the test kit. The iPad page is at https://oskub0t.github.io/InkBridge/.
+2. Pair the iPad as on the web page (see `testkit/README.md`). The iPad page is at https://oskub0t.github.io/InkBridge/.
 3. Under **Windows input**, pick the monitor where PowerPoint runs, and keep **Pen** selected.
-4. Optional: **Share a window or screen** → pick that same monitor, so the iPad shows what you draw on.
+4. Optional: **Share a screen…** → pick that same monitor, so the iPad shows what you draw on.
 5. Draw. In PowerPoint, choose a pen in the slide show, or on the **Draw** tab.
 
 `--port 9000` picks another port. Close the console window to stop.

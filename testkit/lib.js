@@ -200,21 +200,27 @@ export class Timeline {
   toString() { return this.events.join(', ') || '-'; }
 }
 
+/** Connectivity-check counts, used to name a likely cause when a link fails. */
+export async function linkInfo(pc) {
+  const info = { req: 0, resp: 0, reqIn: 0, respOut: 0, pairs: {}, t: null };
+  if (!pc) return info;
+  const stats = await pc.getStats();
+  stats.forEach((s) => {
+    if (s.type === 'transport') info.t = s;
+    if (s.type === 'candidate-pair') {
+      info.pairs[s.state] = (info.pairs[s.state] || 0) + 1;
+      info.req += s.requestsSent || 0; info.resp += s.responsesReceived || 0;
+      info.reqIn += s.requestsReceived || 0; info.respOut += s.responsesSent || 0;
+    }
+  });
+  info.dtls = (pc.sctp && pc.sctp.transport && pc.sctp.transport.state) || (info.t && info.t.dtlsState) || '?';
+  return info;
+}
+
 /** Low-level connection details, without addresses. */
 export async function diagnose(pc) {
   if (!pc) return 'no connection';
-  const stats = await pc.getStats();
-  const pairs = {};
-  let t = null, req = 0, resp = 0, reqIn = 0, respOut = 0;
-  stats.forEach((s) => {
-    if (s.type === 'transport') t = s;
-    if (s.type === 'candidate-pair') {
-      pairs[s.state] = (pairs[s.state] || 0) + 1;
-      req += s.requestsSent || 0; resp += s.responsesReceived || 0;
-      reqIn += s.requestsReceived || 0; respOut += s.responsesSent || 0;
-    }
-  });
-  const dtls = (pc.sctp && pc.sctp.transport && pc.sctp.transport.state) || (t && t.dtlsState) || '?';
+  const { req, resp, reqIn, respOut, pairs, t, dtls } = await linkInfo(pc);
   return [
     `ice ${pc.iceConnectionState}${t && t.iceRole ? ` (${t.iceRole})` : ''}`,
     `dtls ${dtls}${t && t.dtlsRole ? ` (${t.dtlsRole})` : ''}`,
@@ -223,6 +229,28 @@ export async function diagnose(pc) {
     `bytes out ${t ? t.bytesSent ?? '?' : '?'} in ${t ? t.bytesReceived ?? '?' : '?'}`,
   ].join('; ');
 }
+
+/**
+ * A plain-language reason for a failed link, from the check counts. `peer` names the other device.
+ * Returns { title, text }.
+ */
+export function failureCause(info, peer) {
+  if (info.reqIn === 0 && info.resp === 0) {
+    return {
+      title: `Nothing arrived from the ${peer}`,
+      text: `The two devices could not reach each other on this network. Did the ${peer} read the code? Are both on the same Wi-Fi?`,
+    };
+  }
+  if (info.dtls === 'failed' || info.dtls === 'connecting') {
+    return {
+      title: 'The secure link could not be set up',
+      text: 'The devices reached each other, then the encryption handshake failed.',
+    };
+  }
+  return { title: 'The connection failed', text: `The link to the ${peer} could not be kept up.` };
+}
+
+export const VERSION = '3.0';
 
 /** Summary of the connection path in use, without revealing addresses. */
 export async function describePath(pc) {

@@ -2,22 +2,40 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self'">
-<title>InkBridge test kit v2</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'none'; style-src 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b2340">
+<title>InkBridge</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
+<script type="module" src="index.js"></script>
 </head>
 <body>
-<div class="landing">
-  <h1>InkBridge test kit v2</h1>
-  <p>Checks whether an iPad and a locked-down Windows laptop can connect directly on the local network, with
-    no server and nothing to install. Pairing uses QR codes in both directions: the iPad camera reads the
-    laptop screen, and the laptop webcam reads the iPad screen.</p>
-  <a class="btn" href="host.html">💻 I'm the laptop</a>
-  <a class="btn" href="pad.html">✏️ I'm the iPad</a>
-  <p class="dim">These pages are static files. They cannot contact any server (<code>connect-src 'none'</code>);
-    ink and video go directly between your devices, encrypted by WebRTC.
-    Source: <a href="https://github.com/oskub0t/InkBridge">github.com/oskub0t/InkBridge</a></p>
-</div>
+<main class="landing">
+  <div>
+    <div class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 21c4-10 9-10 11-5s7 5 11-5" fill="none" stroke="#ffcd00" stroke-width="3.4" stroke-linecap="round"/><circle cx="5" cy="21" r="3.2" fill="#fff"/><circle cx="27" cy="11" r="3.2" fill="#fff"/></svg><span class="word">InkBridge</span></div>
+    <h1>Draw on your laptop with the iPad and Apple Pencil</h1>
+    <p class="lede">Open this page on both devices. They pair by showing each other a code, then connect directly on your local network. Nothing to install, no account.</p>
+  </div>
+  <nav class="roles" aria-label="Choose this device">
+    <a class="role-card" href="host.html" id="roleLaptop">
+      <svg class="i"><use href="#i-laptop"/></svg>
+      <b>This is my laptop</b>
+      <span>Shows the ink, reads the iPad's code with the webcam.</span>
+      <span class="go-line">Open the laptop page<svg class="i"><use href="#i-arrow"/></svg></span>
+    </a>
+    <a class="role-card" href="pad.html" id="roleIpad">
+      <svg class="i"><use href="#i-ipad"/></svg>
+      <b>This is my iPad</b>
+      <span>Draw with the Pencil. Once paired, the corner menu has a full-screen mode.</span>
+      <span class="go-line">Open the iPad page<svg class="i"><use href="#i-arrow"/></svg></span>
+    </a>
+  </nav>
+  <footer>Everything stays on your local network: these pages cannot contact any server, and ink goes directly between your devices, encrypted.
+    Source: <a href="https://github.com/oskub0t/InkBridge">github.com/oskub0t/InkBridge</a></footer>
+</main>
 </body>
 </html>

@@ -7,51 +7,123 @@
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<title>InkBridge test kit v2 - iPad</title>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="InkBridge">
+<meta name="theme-color" content="#081a31">
+<title>InkBridge · iPad</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/atkinson-hyperlegible-next-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="vendor/jsQR.js"></script>
 <script type="module" src="pad.js"></script>
 </head>
-<body class="pad">
+<body class="pad v-welcome">
 <div class="stage" id="stage">
   <div class="surface" id="surface">
-    <video id="video" autoplay muted playsinline></video>
-    <canvas id="canvas"></canvas>
-    <div class="hint" id="hint">Draw here with the Apple Pencil.<br>Turn on "Finger" to test without a Pencil.</div>
+    <video id="video" autoplay muted playsinline aria-label="Laptop screen preview"></video>
+    <canvas id="canvas" aria-label="Drawing surface"></canvas>
+    <div class="hint" id="hint"><svg class="i"><use href="#i-pen"/></svg><span id="hintText">Draw with the Pencil. Your ink appears on the laptop.</span></div>
   </div>
 </div>
+<div class="bandhint" id="bandhint" hidden><svg class="i"><use href="#i-rotate"/></svg>Turn the iPad sideways for a bigger drawing area</div>
 
-<div class="screen" id="pair">
-  <div class="card">
-    <h1>InkBridge test kit <span class="dim">v2.2 · iPad</span></h1>
-    <p>On the laptop, open the test kit and click <b>Start pairing</b>. Then:</p>
-    <p><button id="scan" class="big">Start pairing</button></p>
-    <p class="dim small">This iPad shows a code for the laptop webcam. Then turn the iPad around so its
-      back camera reads the code on the laptop screen.</p>
-    <p id="pairmsg" class="dim"></p>
-    <pre class="diag light" id="faildiag"></pre>
+<!-- Drawing mode: link lost banner, and one dock with everything else -->
+<div class="lost" id="lost" hidden>
+  <div class="banner" role="alert"><span class="dot stop" id="lostDot"></span><span id="lostText">Not reaching the laptop. Your ink isn't shown there.</span>
+    <button class="btn btn-primary" id="lostPair"><svg class="i"><use href="#i-retry"/></svg>Pair again</button></div>
+</div>
+<div class="dock corner" id="dock" hidden>
+  <div class="menu" id="menu" role="menu" hidden>
+    <button class="item" id="clear" role="menuitem"><svg class="i"><use href="#i-erase"/></svg>Clear ink</button>
+    <label class="switch item" role="menuitemcheckbox"><svg class="i"><use href="#i-eye"/></svg>Show ink on iPad<input type="checkbox" id="showInk"><span class="knob"></span></label>
+    <label class="switch item" role="menuitemcheckbox"><svg class="i"><use href="#i-finger"/></svg>Draw with finger<input type="checkbox" id="finger"><span class="knob"></span></label>
+    <button class="item" id="fullscreen" role="menuitem" hidden><svg class="i"><use href="#i-expand"/></svg><span id="fsText">Full screen</span></button>
+    <button class="item" id="stats" role="menuitem"><svg class="i"><use href="#i-info"/></svg>Connection details</button>
+    <hr>
+    <button class="item danger" id="repair" role="menuitem"><svg class="i"><use href="#i-unlink"/></svg>Disconnect…</button>
   </div>
+  <button class="pill" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">
+    <span class="dot go" id="dot"></span><span id="dockText">Connected</span><svg class="i"><use href="#i-more"/></svg></button>
 </div>
 
-
-<div class="screen white" id="answer" hidden>
-  <canvas id="qr" class="qrcanvas"></canvas>
-  <div class="caption dark" id="answercap">Hold this screen up to the laptop webcam.</div>
-  <pre class="diag" id="answerdiag"></pre>
-  <video id="cam" class="thumb" autoplay muted playsinline></video>
-</div>
-
-<div class="status" id="status">Not connected</div>
-<div class="bar">
-  <button id="finger">Finger: off</button>
-  <button id="clear">Clear</button>
-  <button id="stats">Results</button>
-  <button id="repair">Pair again</button>
-</div>
-<div class="panel" id="panel">
-  <h1>Results</h1>
+<div class="scrim" id="scrim" hidden></div>
+<div class="sheet" id="panel" hidden role="dialog" aria-labelledby="panelTitle">
+  <div class="head"><h2 id="panelTitle">Connection details</h2><button class="btn btn-quiet" id="panelClose" aria-label="Close"><svg class="i"><use href="#i-cross"/></svg></button></div>
   <table class="kv" id="kv"></table>
-  <p class="dim">The full report is on the laptop page. Use "Copy report" there.</p>
+  <div class="row"><button class="btn" id="copyDiag"><svg class="i"><use href="#i-copy"/></svg>Copy details</button></div>
+  <p class="small muted">The full report, with both sides, is on the laptop under <b>Details</b>. InkBridge <span class="ver"></span>.</p>
 </div>
+<div class="confirm" id="confirm" hidden role="alertdialog" aria-labelledby="confirmTitle">
+  <h2 id="confirmTitle">Disconnect from the laptop?</h2>
+  <p>To draw again you'll pair with both cameras.</p>
+  <div class="row"><button class="btn" id="keep">Keep drawing</button><button class="btn btn-danger" id="doDisconnect">Disconnect</button></div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"><svg class="i"><use href="#i-check"/></svg><span id="toastText"></span></div>
+
+<!-- Pairing: one screen, a route band on top, one view per step -->
+<div class="flow" id="flow">
+  <div class="band">
+    <div class="side"><button class="btn btn-quiet" id="cancel" hidden>Cancel</button></div>
+    <ol class="route route-h" id="route" aria-label="Pairing steps">
+      <li data-stop="start"><span class="stop"><svg class="i"><use href="#i-check"/></svg></span><span class="label">Start on both</span><span class="here">You are here</span></li>
+      <li data-stop="show"><span class="stop"><svg class="i"><use href="#i-check"/></svg></span><span class="label">Show this code to the webcam</span><span class="here">You are here</span></li>
+      <li data-stop="turn"><span class="stop"><svg class="i"><use href="#i-check"/></svg></span><span class="label">Scan the laptop's code</span><span class="here">You are here</span></li>
+      <li data-stop="done"><span class="stop"><svg class="i"><use href="#i-check"/></svg></span><span class="label">Draw</span><span class="here">You are here</span></li>
+    </ol>
+    <div class="side end"><span class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 21c4-10 9-10 11-5s7 5 11-5" fill="none" stroke="#ffcd00" stroke-width="3.4" stroke-linecap="round"/><circle cx="5" cy="21" r="3.2" fill="#fff"/><circle cx="27" cy="11" r="3.2" fill="#fff"/></svg><span class="word">InkBridge</span></span></div>
+  </div>
+
+  <section class="view center welcome">
+    <div class="stack">
+      <div class="picto" aria-hidden="true"><svg class="i"><use href="#i-ipad-code"/></svg><svg class="i arrow"><use href="#i-arrow"/></svg><svg class="i"><use href="#i-webcam"/></svg></div>
+      <h1>Pair with your laptop</h1>
+      <p>On the laptop, open InkBridge and click <b>Start pairing</b>. Then tap here.</p>
+      <button class="btn btn-primary btn-big" id="scan">Start pairing</button>
+      <p class="small bad" id="pairmsg" role="alert"></p>
+    </div>
+  </section>
+
+  <section class="view offer on-paper">
+    <div class="say">
+      <h1 id="answercap">Hold this up to the laptop webcam</h1>
+      <p id="offerSub">About 30 cm away. When the laptop shows a code, turn the iPad around.</p>
+      <button class="btn btn-big" id="toScan"><svg class="i"><use href="#i-ipad-back"/></svg>The laptop shows a code: scan it</button>
+      <details class="details"><summary>Details</summary><div class="body"><pre class="diag" id="answerdiag"></pre></div></details>
+    </div>
+    <canvas id="qr" class="qrcanvas" role="img" aria-label="Pairing code for the laptop webcam"></canvas>
+  </section>
+
+  <section class="view scan">
+    <div class="frame" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    <div class="cam-head"><h1>Point the back camera at the laptop's code</h1><p>Hold still, the code inside the yellow frame. It connects by itself.</p></div>
+    <div class="cam-foot"><button class="btn" id="backToCode"><svg class="i"><use href="#i-ipad-code"/></svg>Show my code again</button></div>
+  </section>
+
+  <section class="view center connecting">
+    <div class="stack" role="status" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <h1>Connecting…</h1>
+      <p id="connText">Got the laptop's code.</p>
+      <p class="elapsed" id="elapsed"></p>
+    </div>
+  </section>
+
+  <section class="view center failed">
+    <div class="failcard" role="alert">
+      <span class="badge"><svg class="i"><use href="#i-cross"/></svg>Not connected</span>
+      <h1 id="failTitle">The connection failed</h1>
+      <p id="failText"></p>
+      <ul id="failTips"></ul>
+      <div class="actions"><button class="btn btn-primary btn-big" id="retry"><svg class="i"><use href="#i-retry"/></svg>Try again</button></div>
+      <p class="small muted" id="failBoth">On the laptop, start pairing again too.</p>
+      <details class="details" id="failDetails"><summary>Details</summary><div class="body"><pre class="diag" id="faildiag"></pre>
+        <div class="row"><button class="btn" id="copyFail"><svg class="i"><use href="#i-copy"/></svg>Copy details</button></div></div></details>
+    </div>
+  </section>
+</div>
+<video id="cam" autoplay muted playsinline aria-label="Back camera"></video>
+<span class="camtag" aria-hidden="true">Back camera</span>
 </body>
 </html>

@@ -1,11 +1,15 @@
 import {
   $, queue, RTC_CONFIG, waitForCandidates, packDescription, unpackDescription, candidateKinds, candidatesOf,
-  drawQR, startScanner, describePath, diagnose, Timeline, pct, ms, decodePoint, fit, Ink,
+  drawQR, startScanner, describePath, diagnose, linkInfo, failureCause, Timeline, ms, decodePoint, fit, Ink, VERSION,
 } from './lib.js';
+import { installIcons } from './icons.js';
+
+installIcons();
 
 // Set when this page is served by the InkBridge helper exe (Windows pen/mouse input).
 const HELPER = window.INKBRIDGE_HELPER || null;
 const padUrl = HELPER ? HELPER.padUrl : new URL('pad.html', location.href).href;
+$('#version').textContent = `v${VERSION}${HELPER ? ` · helper ${HELPER.version}` : ''}`;
 
 const ink = new Ink($('#canvas'), { lowLatency: true });
 let aspect = 16 / 9;
@@ -26,17 +30,91 @@ function freshState() {
 }
 freshState();
 
-const say = (text, cls = 'dim') => { $('#pairmsg').textContent = text; $('#pairmsg').className = cls; };
-const showQR = (text, caption) => { drawQR($('#qr'), text); $('#qrcap').textContent = caption; $('#qrbox').hidden = false; };
-const hideQR = () => { $('#qrbox').hidden = true; };
-const stopCamera = () => { if (cam) cam.stop(); cam = null; $('#cam').hidden = true; };
+// ---- Views ------------------------------------------------------------------------------
+// The stage shows what the current step needs (welcome, webcam, our code, a failure); the rail
+// shows the route of pairing steps, then the connected controls.
 
-$('#link').onclick = () => showQR(padUrl, 'First time: scan with the iPad Camera app to open the test kit');
+const PANES = ['pWelcome', 'pScan', 'pAnswer', 'pFail', 'pLink'];
+let view = 'welcome', tipTimer = 0;
+
+function show(pane) {
+  for (const p of PANES) $(`#${p}`).hidden = p !== pane;
+  document.body.classList.toggle('answering', pane === 'pAnswer');
+}
+
+/** Marks the route: stops before `at` done, `at` current (or failed). */
+function route(at, failed = false) {
+  const stops = [...document.querySelectorAll('#route li')];
+  const i = stops.findIndex((li) => li.dataset.stop === at);
+  stops.forEach((li, k) => {
+    li.className = k < i ? 'done' : k === i ? (failed ? 'bad' : 'now') : '';
+    li.querySelector('.stop use').setAttribute('href', k === i && failed ? '#i-cross' : '#i-check');
+    if (k === i) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+  });
+}
+
+function setView(v) {
+  view = v;
+  clearTimeout(tipTimer);
+  $('#pairPanel').hidden = v === 'live' || v === 'lost';
+  $('#livePanel').hidden = !(v === 'live' || v === 'lost');
+  if (v === 'welcome') { show('pWelcome'); route('start'); }
+  if (v === 'scan') {
+    show('pScan'); route('show');
+    $('#tips').hidden = true;
+    tipTimer = setTimeout(() => { $('#tips').hidden = false; }, 8000);
+  }
+  if (v === 'answer') { show('pAnswer'); route('turn'); }
+  if (v === 'fail') { show('pFail'); }
+  if (v === 'live') {
+    show(null);
+    $('#dot').className = 'dot go';
+    $('#statusText').textContent = 'Connected to the iPad';
+    $('#statusSub').textContent = 'Draw with the Pencil.';
+    $('#lostActions').hidden = true;
+    $('#again').hidden = false;
+  }
+  if (v === 'lost') {
+    show(null);
+    $('#dot').className = 'dot stop';
+    $('#statusText').textContent = 'iPad disconnected';
+    $('#statusSub').textContent = 'The ink stays on screen. Pair again to keep drawing.';
+    $('#lostActions').hidden = false;
+    $('#again').hidden = true;
+  }
+}
+
+function toast(text) {
+  $('#toastText').textContent = text;
+  $('#toast').classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => $('#toast').classList.remove('show'), 2200);
+}
+
+function fail(title, text, tips) {
+  $('#failTitle').textContent = title;
+  $('#failText').textContent = text;
+  $('#failTips').replaceChildren(...tips.map((t) => { const li = document.createElement('li'); li.textContent = t; return li; }));
+  setView('fail');
+}
+
+const stopCamera = () => { if (cam) cam.stop(); cam = null; };
+
+$('#link').onclick = () => {
+  drawQR($('#linkqr'), padUrl);
+  $('#padUrl').textContent = padUrl;
+  show('pLink');
+};
+$('#linkDone').onclick = () => setView('welcome');
 $('#start').onclick = () => q(startPairing);
+$('#retry').onclick = () => q(startPairing);
+$('#restart').onclick = () => q(startPairing);
+$('#cancel').onclick = () => { reset(); setView('welcome'); };
+$('#again').onclick = () => q(startPairing);
+$('#again2').onclick = () => q(startPairing);
 
 function reset() {
   stopCamera();
-  hideQR();
   if (pc) pc.close();
   pc = ctl = null;
   answered = initialDone = false;
@@ -50,17 +128,22 @@ function reset() {
 // the iPad has read our answer, the path is already open.
 async function startPairing() {
   reset();
-  say('Starting the webcam...');
+  setView('scan');
   try {
     cam = await startScanner($('#cam'), onScan, 'user');
-    $('#cam').hidden = false;
     st.webcam = 'allowed';
     st.rtc = 'waiting for the iPad code';
     st.shownAt = performance.now();
-    say('Hold the iPad code up to the webcam.', 'warn');
   } catch (e) {
     st.webcam = `failed: ${e.name}`;
-    say(`Webcam unavailable (${e.name}). Is it blocked by policy, or in use by Teams? Pairing cannot work without it.`, 'bad');
+    route('show', true);
+    const tips = {
+      NotAllowedError: ['Click the camera icon in the address bar and allow the webcam for this page.', 'If your organisation blocks the webcam in the browser, pairing cannot work on this laptop yet.'],
+      NotReadableError: ['Another app is using the webcam. In Teams, turn your camera off, then try again.', 'Close other apps that use the camera.'],
+      NotFoundError: ['No webcam was found. Plug one in or open the laptop lid, then try again.'],
+    }[e.name] || ['Check that a webcam is connected and allowed for this page.'];
+    fail('The webcam isn\'t available', `The browser said: ${e.name}. Pairing reads the iPad's code with the webcam.`, tips);
+    $('#failBoth').hidden = true;
   }
   render();
 }
@@ -91,11 +174,10 @@ function onScan(text) {
     const sdp = me.localDescription.sdp;
     st.localKinds = candidateKinds(candidatesOf(sdp));
     st.answerSetup = (sdp.match(/a=setup:(\w+)/) || [])[1] || '?';
-    const code = packDescription(sdp, 'answer');
-    showQR(code, 'Now turn the iPad around: its back camera reads this code');
+    drawQR($('#qr'), packDescription(sdp, 'answer'));
     st.scannedAt = performance.now();
     st.rtc = me.connectionState;
-    say('Got the iPad code. Now let the iPad back camera see the code on this screen.', 'warn');
+    setView('answer');
     render();
   });
 }
@@ -106,15 +188,29 @@ function setupPeer(me) {
     st.rtc = me.connectionState;
     if (me.connectionState === 'connected') {
       if (Number.isNaN(st.connectMs)) st.connectMs = performance.now() - st.scannedAt;
-      say('Connected.', 'ok');
-      hideQR();
       $('#share').disabled = false;
       stopCamera();
+      route('done');
+      setView('live');
+      toast('iPad connected');
     }
     if (me.connectionState === 'failed') {
       stopCamera();
-      say('Connection failed: the devices could not reach each other directly. Copy the report.', 'bad');
+      ctl = null;
+      if (view === 'live' || view === 'lost') setView('lost');
+      else q(async () => {
+        const c = failureCause(await linkInfo(me), 'iPad');
+        route('turn', true);
+        fail(c.title, c.text, [
+          'Put both devices on the same Wi-Fi. Guest networks often keep devices apart.',
+          'Turn the VPN off on the laptop, or try with it on if it was off.',
+          'Keep the iPad unlocked, with Safari in front.',
+        ]);
+        $('#failBoth').hidden = false;
+        $('#details').open = true;
+      });
     }
+    if ((me.connectionState === 'disconnected' || me.connectionState === 'closed') && view === 'live') setView('lost');
     render();
   };
   // Later changes (adding the screen preview) are negotiated over the open data channel.
@@ -134,12 +230,12 @@ function setupPeer(me) {
         const p = decodePoint(ev.data);
         if (p.kind <= 2) ink.point(p.kind, p.x, p.y, p.p);
         st.inkCount++;
-        $('#hint').hidden = true;
       };
     }
     if (ch.label === 'ctl') {
       ctl = ch;
       ch.onopen = () => sendAspect();
+      ch.onclose = () => { if (me === pc && view === 'live') setView('lost'); };
       ch.onmessage = (ev) => {
         const m = JSON.parse(ev.data);
         if (m.type === 'ping') ch.send(JSON.stringify({ ...m, type: 'pong' }));
@@ -154,6 +250,7 @@ function setupPeer(me) {
 // ---- Windows input through the helper exe --------------------------------------------
 
 let bridge = null, monitors = [];
+const mode = () => document.querySelector('input[name="mode"]:checked').value;
 
 function sendAspect() {
   const m = monitors[+$('#monitor').value];
@@ -163,8 +260,13 @@ function sendAspect() {
 function connectHelper() {
   $('#win').hidden = false;
   let ws = null;
+  const controls = (on) => {
+    $('#monitor').disabled = !on;
+    document.querySelectorAll('input[name="mode"]').forEach((r) => { r.disabled = !on; });
+  };
+  controls(false);
   const sendConfig = () => {
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'config', monitor: +$('#monitor').value || 0, mode: $('#mode').value }));
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'config', monitor: +$('#monitor').value || 0, mode: mode() }));
     sendAspect();
   };
   const open = () => {
@@ -178,40 +280,47 @@ function connectHelper() {
         $('#monitor').replaceChildren(...m.list.map((x, i) => {
           const o = document.createElement('option');
           o.value = i;
-          o.textContent = `${i + 1}: ${x.w}x${x.h}${x.primary ? ' (main)' : ''}`;
+          o.textContent = `Monitor ${i + 1}: ${x.w} × ${x.h}${x.primary ? ' (main)' : ''}`;
           return o;
         }));
-        if (prev && +prev < m.list.length) $('#monitor').value = prev;
+        if (prev !== '' && +prev < m.list.length) $('#monitor').value = prev;
         else $('#monitor').value = Math.max(0, m.list.findIndex((x) => x.primary));
+        controls(true);
         sendConfig();
       } else if (m.type === 'status') {
-        $('#winstat').className = m.error ? 'bad' : 'ok';
+        $('#winstat').className = `small ${m.error ? 'bad' : 'muted'}`;
         $('#winstat').textContent = m.error
           ? `Input failed: ${m.error}`
-          : `${m.mode === 'off' ? 'Off' : `Sending ${m.mode} input`}. ${m.injected} events so far.`;
+          : m.mode === 'off' ? 'Off: the Pencil only draws here.' : `Sending ${m.mode} input · ${m.injected} events so far.`;
       }
     };
     ws.onclose = () => {
-      $('#winstat').className = 'bad';
-      $('#winstat').textContent = 'Helper not reachable. Is InkBridge helper still running?';
+      controls(false);
+      $('#winstat').className = 'small bad';
+      $('#winstat').textContent = 'Reconnecting to the helper… If you closed inkbridge-helper.exe, start it again.';
       setTimeout(open, 1500);
     };
   };
   $('#monitor').onchange = sendConfig;
-  $('#mode').onchange = sendConfig;
+  document.querySelectorAll('input[name="mode"]').forEach((r) => { r.onchange = sendConfig; });
   open();
   return { point: (buf) => ws && ws.readyState === 1 && ws.send(buf) };
 }
 if (HELPER) bridge = connectHelper();
 
+// ---- Screen preview to the iPad -------------------------------------------------------
+
+$('#share').disabled = true;
 $('#share').onclick = async () => {
   let s;
   try {
     s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 15 } }, audio: false });
   } catch (e) {
     st.capture = `failed: ${e.name}`;
-    $('#cap').className = 'bad';
-    $('#cap').textContent = `Screen capture failed (${e.name}). If you did not cancel it, a policy probably blocks it.`;
+    $('#cap').className = 'small bad';
+    $('#cap').textContent = e.name === 'NotAllowedError'
+      ? 'Sharing was cancelled or blocked. If you did not cancel it, a policy probably blocks screen capture.'
+      : `Screen capture failed (${e.name}).`;
     render();
     return;
   }
@@ -224,9 +333,16 @@ $('#share').onclick = async () => {
   $('#video').srcObject = s;
   st.capture = 'allowed';
   st.captureInfo = `${set.width}x${set.height}, ${set.displaySurface || 'unknown surface'}`;
-  $('#cap').className = 'ok';
-  $('#cap').textContent = `Capturing ${st.captureInfo}.`;
-  track.onended = () => { $('#cap').textContent = 'Capture stopped.'; $('#cap').className = 'dim'; };
+  $('#cap').className = 'small ok';
+  $('#cap').textContent = 'Showing your screen on the iPad.';
+  $('#share').hidden = true;
+  $('#stopshare').hidden = false;
+  track.onended = () => {
+    $('#cap').className = 'small';
+    $('#cap').textContent = 'Sharing stopped. The iPad keeps the last picture.';
+    $('#share').hidden = false;
+    $('#stopshare').hidden = true;
+  };
   if (pc) {
     const sender = pc.getSenders().find((x) => x.track && x.track.kind === 'video');
     if (sender) await sender.replaceTrack(track);
@@ -234,16 +350,21 @@ $('#share').onclick = async () => {
   }
   render();
 };
+$('#stopshare').onclick = () => {
+  if (stream) stream.getTracks().forEach((t) => { t.stop(); t.onended && t.onended(); });
+};
 
 $('#clear').onclick = () => {
   ink.clear();
   if (ctl && ctl.readyState === 'open') ctl.send(JSON.stringify({ type: 'clear' }));
+  toast('Ink cleared');
 };
 
 $('#copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('#report').value); }
   catch { $('#report').select(); document.execCommand('copy'); }
   $('#copied').textContent = 'Copied.';
+  setTimeout(() => { $('#copied').textContent = ''; }, 2000);
 };
 
 let lastInk = 0;
@@ -265,6 +386,13 @@ function rtcText() {
 }
 
 function render() {
+  if (st.inkCount) $('#hint').classList.add('gone');
+  if (view === 'answer') {
+    const s = Math.round((performance.now() - st.scannedAt) / 1000);
+    $('#answerWait').textContent = s < 15
+      ? `Waiting for the iPad… ${s} s`
+      : `Still waiting (${s} s). Point the iPad's back camera at this code. If the iPad says Connecting, check both are on the same network.`;
+  }
   $('#rtc').textContent = rtcText();
   $('#rtc').className = st.rtc === 'connected' ? 'ok' : st.rtc === 'failed' ? 'bad' : '';
   $('#path').textContent = st.path;
@@ -274,7 +402,7 @@ function render() {
   const sent = p ? p.sent : 0;
   const loss = sent ? `${(100 * (1 - Math.min(st.inkCount, sent) / sent)).toFixed(2)} %` : '-';
   $('#report').value = [
-    `InkBridge test kit v2.2 report (${new Date().toISOString().slice(0, 10)})`,
+    `InkBridge v${VERSION} report (${new Date().toISOString().slice(0, 10)})${HELPER ? `, helper ${HELPER.version}` : ''}`,
     `Laptop browser: ${navigator.userAgent}`,
     `iPad browser:   ${p ? p.ua : '-'}`,
     '',
@@ -288,15 +416,16 @@ function render() {
     `   Path (iPad view):          ${p ? p.path : '-'}`,
     `   Laptop details:            ${st.diag}`,
     `   Laptop timeline:           ${tl}`,
-    `   iPad timeline:             ${p ? p.timeline : '- (shown on the iPad screen)'}`,
+    `   iPad timeline:             ${p ? p.timeline : '- (shown on the iPad under Details)'}`,
     `   Data channel round trip:   median ${ms(p?.dc.med)}, p95 ${ms(p?.dc.p95)} (n=${p?.dc.n ?? 0})`,
     `   => Pencil-to-PC estimate:  ~${ms(p?.dc.med / 2)} network + up to one frame to draw`,
     `   Ink points sent/received:  ${sent} / ${st.inkCount} (loss ${loss})`,
     `3. Pencil:                    pen seen ${yes(p?.penSeen)}, max pressure ${p ? p.maxPressure.toFixed(2) : '-'}, ` +
       `${p ? p.rateHz : '-'} points/s while drawing, coalesced events ${yes(p?.coalesced)}`,
-    `   iPad page secure (https):  ${yes(p?.secure)}`,
+    `   iPad page secure (https):  ${yes(p?.secure)}, display ${p?.display ?? '-'}, ink shown on iPad ${yes(p?.showInk)}`,
     `4. Screen capture on laptop:  ${st.capture}${st.captureInfo ? ` (${st.captureInfo})` : ''}`,
     `   Preview shown on iPad:     ${p?.video ? `${p.video.w}x${p.video.h} at ${p.video.fps} fps` : 'no'}`,
   ].join('\n');
 }
+setView('welcome');
 render();

@@ -161,7 +161,8 @@ it.
 
 0. **Test kits.** v1 is done (`spike/`); v2 is now (`testkit/`).
 1. **MVP (web only):** iPad page and laptop compositor page, QR pairing, Pencil ink with pressure,
-   clear and undo, preview on the iPad. ✅ working as the test kit.
+   clear and undo, preview on the iPad. ✅ working (`testkit/`); v3 is the redesigned guided UI with an
+   iPad full-screen drawing mode.
    Next: **helper exe for Windows pen input** (`helper/`). ← now
 2. **Tauri exe:** overlay mode on a chosen monitor, global hotkeys.
 3. **Polish:** fading ink (disappears after a few seconds), highlighter, colours, offline iPad app,

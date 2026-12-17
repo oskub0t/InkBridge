@@ -25,11 +25,16 @@ const DEFAULT_PORT: u16 = 8787;
 /// The iPad page, served by GitHub Pages from this repository.
 const PAD_URL: &str = "https://oskub0t.github.io/InkBridge/pad.html";
 
-/// The laptop page is the test kit's, embedded at build time so there is one source of truth.
+/// The laptop page from testkit/, embedded at build time so there is one source of truth.
 fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
     Some(match path {
         "/host.js" => ("text/javascript", include_bytes!("../../testkit/host.js")),
         "/lib.js" => ("text/javascript", include_bytes!("../../testkit/lib.js")),
+        "/icons.js" => ("text/javascript", include_bytes!("../../testkit/icons.js")),
+        "/fonts/atkinson-hyperlegible-next-latin.woff2" => {
+            ("font/woff2", include_bytes!("../../testkit/fonts/atkinson-hyperlegible-next-latin.woff2"))
+        }
+        "/icons/icon-192.png" => ("image/png", include_bytes!("../../testkit/icons/icon-192.png")),
         "/style.css" => ("text/css", include_bytes!("../../testkit/style.css")),
         "/vendor/jsQR.js" => ("text/javascript", include_bytes!("../../testkit/vendor/jsQR.js")),
         "/vendor/qrcode.mjs" => ("text/javascript", include_bytes!("../../testkit/vendor/qrcode.mjs")),
@@ -192,24 +197,27 @@ fn handle(mut stream: TcpStream, ctx: &Ctx) -> io::Result<()> {
     }
 }
 
-/// The test kit's laptop page, allowed to talk to this helper and told how to reach it.
+/// The laptop page, allowed to talk to this helper and told how to reach it.
 fn host_page(ctx: &Ctx) -> String {
-    let p = ctx.port;
-    include_str!("../../testkit/host.html")
-        .replace(
-            "connect-src 'none'",
-            &format!("connect-src ws://localhost:{p} ws://127.0.0.1:{p}"),
-        )
-        .replace(
-            "<script type=\"module\" src=\"host.js\"></script>",
-            "<script src=\"helper-config.js\"></script>\n<script type=\"module\" src=\"host.js\"></script>",
-        )
-        .replace("InkBridge test kit v2", "InkBridge helper + test kit v2")
+    rewrite_host(include_str!("../../testkit/host.html"), ctx.port)
+}
+
+fn rewrite_host(html: &str, p: u16) -> String {
+    html.replace(
+        "connect-src 'none'",
+        &format!("connect-src ws://localhost:{p} ws://127.0.0.1:{p}"),
+    )
+    .replace(
+        "<script type=\"module\" src=\"host.js\"></script>",
+        "<script src=\"helper-config.js\"></script>\n<script type=\"module\" src=\"host.js\"></script>",
+    )
+    .replace("<title>InkBridge · Laptop</title>", "<title>InkBridge · Laptop (helper)</title>")
 }
 
 fn respond(stream: &mut TcpStream, status: &str, mime: &str, body: &[u8]) -> io::Result<()> {
+    let charset = if mime.starts_with("text/") { "; charset=utf-8" } else { "" };
     let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {mime}; charset=utf-8\r\nContent-Length: {}\r\n\
+        "HTTP/1.1 {status}\r\nContent-Type: {mime}{charset}\r\nContent-Length: {}\r\n\
          Cache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\
          Referrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n\r\n",
         body.len()
@@ -338,4 +346,33 @@ fn json_field(json: &str, key: &str) -> Option<String> {
 
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::*;
+
+    /// The rewrite is plain text replacement: if host.html changes shape, it must fail here,
+    /// not silently in the browser.
+    #[test]
+    fn host_page_rewrite_applies() {
+        let page = rewrite_host(include_str!("../../testkit/host.html"), 8787);
+        assert!(!page.contains("connect-src 'none'"));
+        assert!(page.contains("connect-src ws://localhost:8787 ws://127.0.0.1:8787"));
+        assert!(page.contains("<script src=\"helper-config.js\"></script>\n<script type=\"module\" src=\"host.js\">"));
+        assert!(page.contains("<title>InkBridge · Laptop (helper)</title>"));
+    }
+
+    /// Every file the laptop page loads is embedded.
+    #[test]
+    fn host_page_assets_are_embedded() {
+        let html = include_str!("../../testkit/host.html");
+        for path in ["/style.css", "/host.js", "/lib.js", "/icons.js", "/vendor/jsQR.js", "/vendor/qrcode.mjs",
+            "/fonts/atkinson-hyperlegible-next-latin.woff2", "/icons/icon-192.png"] {
+            assert!(asset(path).is_some(), "{path} is not embedded");
+        }
+        for r in ["style.css", "host.js", "vendor/jsQR.js", "fonts/atkinson-hyperlegible-next-latin.woff2", "icons/icon-192.png"] {
+            assert!(html.contains(r), "host.html no longer loads {r}");
+        }
+    }
 }
