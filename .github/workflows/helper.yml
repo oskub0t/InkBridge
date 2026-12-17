@@ -9,6 +9,16 @@ permissions:
   contents: read
 
 jobs:
+  # The pen-logic tests swap the Windows calls for a recorder, so they run on Linux.
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: helper
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release --locked
+
   windows:
     runs-on: windows-latest
     defaults:
@@ -16,7 +26,6 @@ jobs:
         working-directory: helper
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --release --locked
       - run: cargo build --release --locked
       - uses: actions/upload-artifact@v4
         with:
