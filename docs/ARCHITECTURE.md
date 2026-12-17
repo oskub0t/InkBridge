@@ -1,6 +1,6 @@
 # InkBridge architecture
 
-Status: **proposed**. Pending results from the [test kit](../spike/README.md).
+Status: **proposed**. Test kit v1 is done; [test kit v2](../testkit/README.md) is pending.
 
 ## Goal
 
@@ -11,10 +11,11 @@ time, so it is visible when presenting (for example PowerPoint) in a Teams meeti
 
 - **No admin rights on the laptop.** Nothing may need installing system-wide or changing firewall rules.
 - **Nothing to install on the iPad.** It runs in Safari, optionally added to the Home Screen.
-- **Local only.** No cloud services, third-party relays or accounts. Traffic stays on the LAN.
+- **Local only.** No cloud services, third-party relays or accounts at runtime. Ink and video stay on
+  the LAN.
 - **Low latency.** Ink should appear on the PC with no noticeable delay. The iPad shows a preview so
   you can see where you draw. The preview may be low frame rate.
-- **Small and fast.** One small portable exe, with minimal dependencies.
+- **Small and fast.** Minimal dependencies.
 - **Open source, public repo.** No secrets, internal hostnames or credentials in the repository.
 
 ## Context
@@ -29,61 +30,91 @@ time, so it is visible when presenting (for example PowerPoint) in a Teams meeti
      ⏳ This is a later mode.
 - iPad and laptop are usually on the same network.
 
+## Test results
+
+| Test | Result |
+|---|---|
+| v1: an unsigned portable exe runs | ✅ yes |
+| v1: the iPad can connect *into* the laptop | ❌ no. A managed firewall setting blocks all incoming connections, and the user cannot allow them |
+| v2: webcam QR pairing, WebRTC without any incoming connection, Pencil over HTTPS | pending |
+
+Consequence: **nothing on the laptop may listen for connections.** Every connection must start from
+the laptop, or be a WebRTC link, where the laptop's own outgoing packets let the replies in.
+
 ## Design
 
 ```
-                 ┌──────────── Laptop: InkBridge.exe (Tauri) ────────────┐
-iPad Safari ──1──▶ Tiny local web server: serves the iPad page and       │
-   (web page,    │ handles the one-time connection setup (signaling)     │
-   no install)   │                                                       │
-      ◀────2────▶│ Direct encrypted WebRTC link on the LAN:              │
-                 │   iPad → laptop: ink points, pen position, commands   │
-                 │   laptop → iPad: low-fps preview of the target area   │
-                 │                                                       │
-                 │ Output modes:                                         │
-                 │   • Overlay: see-through, click-through, topmost      │
-                 │     window over one monitor (whole-monitor sharing)   │
-                 │   • Compositor window: captured PowerPoint + ink,     │
-                 │     shared as a window in Teams (window sharing)      │
-                 │   • (later) Pen injection (PowerPoint Live)           │
-                 └───────────────────────────────────────────────────────┘
+   iPad Safari (static page)                     Laptop: browser page or InkBridge.exe
+   ─────────────────────────                     ─────────────────────────────────────
+                     ◀── QR code on laptop screen, read by iPad camera ──
+                     ── QR code on iPad screen, read by laptop webcam ──▶
+                         (pairing: ~100 bytes each way, once per session)
+
+                     ◀═══════ direct encrypted WebRTC link on the LAN ═══════▶
+                       iPad → laptop: ink points, pen position, commands
+                       laptop → iPad: low-fps preview of the target area
+
+   Output modes on the laptop:
+     • Compositor window: captured PowerPoint + ink, shared as a window in Teams.
+       Works in a plain browser tab: nothing to install.
+     • Overlay: see-through, click-through, topmost window over one monitor.
+       Needs the exe (Tauri). The exe only makes outgoing connections, so no firewall prompt.
+     • (later) Pen injection for PowerPoint Live. Needs the exe.
 ```
 
-### Laptop: Tauri 2
+### Hosting: static files on GitHub Pages
 
-A browser cannot accept network connections, so a small native process is needed for "local only".
-[Tauri](https://tauri.app/) uses Windows' built-in WebView2 (the Edge engine), so the exe stays at
-about 5–10 MB, and the ink renderer is the same web code as on the iPad. It provides transparent,
-click-through windows. Pen injection (`InjectSyntheticPointerInput`) is available to a normal user
-process.
+The iPad needs a page to load, and the laptop cannot serve one. The pages are static files on GitHub
+Pages from this repo, served over HTTPS. HTTPS unlocks full-rate Pencil input (`getCoalescedEvents`),
+Screen Wake Lock, a service worker for offline use, and WebCrypto.
 
-Rejected alternatives:
-- **Electron:** bundles its own Chromium, so 100 MB or more.
-- **.NET/WPF:** framework-dependent builds need a runtime installed with admin rights; self-contained
-  builds are tens of MB.
-- **Plain C++/Win32:** smallest, but much slower to develop.
+The pages declare `connect-src 'none'`, so they cannot send anything to any server. GitHub only
+serves the code; no runtime data passes through it. After the first load, a service worker can keep
+the iPad page working offline. The exe bundles its own copy of the pages.
+
+### Pairing: QR codes in both directions
+
+A WebRTC connection needs one exchange of setup data in each direction ("signaling"). With no server
+and no incoming connections, the only channel from the iPad to the laptop is the laptop's webcam.
+
+- **Compact codes:** only the fields a data-channel-only link needs are packed: ICE username and
+  password, the DTLS fingerprint, the DTLS role and the candidate addresses. That is about 100 bytes,
+  a small QR code that a webcam reads easily. Each side rebuilds a standard SDP from it.
+- **Video later:** the preview video is negotiated afterwards over the open data channel.
+- **Authenticated by proximity:** the codes travel screen-to-camera, so an attacker on the network
+  cannot swap the fingerprints. The encrypted link is authenticated without any extra key.
+- **Real addresses while the camera runs:** browsers reveal real LAN addresses instead of `.local`
+  mDNS names to pages using the camera, and both sides use their camera during pairing anyway. That
+  avoids depending on multicast, which office networks often block. mDNS names are still encoded as
+  a fallback.
+
+Fallback if the webcam is unavailable: an end-to-end encrypted signaling relay. It would see only
+ciphertext, but it is an external service, so it would be opt-in only.
 
 ### Transport: WebRTC on the LAN, host candidates only
 
 - **Encrypted by design** (DTLS/SRTP), and video comes with hardware encoding and adaptive bitrate.
 - **Unordered, no-retransmit data channel for ink:** a late point is useless, and one lost point
   doesn't hold back the points behind it.
-- **Outgoing from both ends:** the link itself does not need an inbound firewall rule. ICE checks go
-  out from both sides, so the firewall's normal rule for replies lets them through.
+- **A reliable channel** for control messages and renegotiation.
 - **No STUN/TURN** (`iceServers: []`).
-- **mDNS workaround:** browsers hide their LAN IP behind random `.local` names, and resolving those
-  needs multicast, which office networks often block. The exe sees both devices' real IPs (the iPad's
-  TCP connection gives both ends), so each side also adds a copy of the other's candidate with the
-  real IP. This is verified in the test kit.
+- **Through the firewall:** ICE checks go out from both sides. The laptop's outgoing packets let the
+  iPad's replies back in under the firewall's normal rule for replies, so no inbound rule is needed.
+  Test kit v2 verifies this on the managed laptop.
 
-Only the first page load and the signaling WebSocket need an *inbound* TCP connection to the laptop.
-Test 2 of the kit checks whether the firewall allows that without admin rights.
+### Laptop app: browser first, Tauri for the overlay
+
+- **Compositor mode:** a plain Edge tab. It captures PowerPoint with `getDisplayMedia`, draws the ink
+  over it, and that window is shared in Teams. With 2–3 monitors, the compositor sits on a monitor
+  where it isn't covered.
+- **Overlay mode and pen injection:** these need a native window. [Tauri](https://tauri.app/) uses
+  WebView2, so the exe is about 5–10 MB and reuses the same web code. It opens no listening sockets.
+  Test kit v1 showed that an unsigned exe can run.
 
 ### iPad: plain TypeScript, no framework
 
 - **Pointer Events** for the Pencil (pressure, tilt, coalesced events, hover on supported iPads).
-- **Local ink is drawn immediately,** so the stroke never waits for the network. The preview video
-  is only for orientation.
+- **Local ink is drawn immediately,** so the stroke never waits for the network.
 - **Letterboxed to the target's aspect ratio,** so coordinates map 1:1. They are normalized to
   0..1 (sent as uint16).
 - **Wire format:** 10 bytes per point (`kind, seq, x, y, pressure`).
@@ -96,32 +127,22 @@ Test 2 of the kit checks whether the firewall allows that without admin rights.
 
 ## Open questions
 
-1. **Does the firewall allow inbound LAN connections without admin?** If not, the final app needs a
-   different way to set up the connection, for example exchanging setup data via QR codes in both
-   directions using the laptop webcam.
-2. **HTTPS for the iPad page.** Some APIs only work in a secure context (`https`):
-   - `getCoalescedEvents`: full Pencil sample rate. *Found while building the kit.*
-   - Screen Wake Lock
-   - A service worker, for an offline Home Screen app
-   - WebCrypto
-
-   Options:
-   - **(a)** A per-install self-signed certificate. Safari shows a warning to click through, or the
-     user installs a trust profile on the iPad once.
-   - **(b)** Stay on `http`, accept the lower sample rate (test kit measures it), and authenticate
-     signaling with a pure-JS HMAC.
-3. **Signaling authentication.** In the test kit, signaling messages are plain text on the LAN. An
-   attacker on the same network could swap the WebRTC fingerprints (man-in-the-middle). The real app
-   must authenticate the SDP with the pairing key from the QR code.
-4. **Code signing.** [SignPath Foundation](https://signpath.org/) offers free signing for open-source
-   projects, which would avoid SmartScreen warnings.
+1. **Does WebRTC get through the managed firewall** with no inbound rule? (Test kit v2.)
+2. **Is the laptop webcam usable from the browser?** Policy might block it, and Teams may be using
+   it during a meeting; pairing before the meeting avoids the second problem. (Test kit v2.)
+3. **QR decoder size.** The test kit uses jsQR (~250 KB unminified). The real app could use a smaller
+   decoder, or the `BarcodeDetector` API where available (not in Edge on Windows today).
+4. **Reconnecting** after Wi-Fi drops or sleep without re-pairing. Possible with stored certificates,
+   but the iPad's address and port change, so some re-pairing is likely.
+5. **Code signing for the exe.** [SignPath Foundation](https://signpath.org/) offers free signing for
+   open-source projects.
 
 ## Roadmap
 
-0. **Test kit** on the real laptop and networks (`spike/`). ← now
-1. **MVP:** Tauri app with local server, QR pairing, overlay on one chosen monitor, Pencil ink with
-   pressure, clear and undo.
-2. **Preview to iPad,** compositor window mode, monitor and window picker.
-3. **Polish:** fading ink (disappears after a few seconds), highlighter, colours, global hotkeys,
+0. **Test kits.** v1 is done (`spike/`); v2 is now (`testkit/`).
+1. **MVP (web only):** iPad page and laptop compositor page, QR pairing, Pencil ink with pressure,
+   clear and undo, preview on the iPad.
+2. **Tauri exe:** overlay mode on a chosen monitor, global hotkeys.
+3. **Polish:** fading ink (disappears after a few seconds), highlighter, colours, offline iPad app,
    code signing.
 4. **Pen injection mode** for PowerPoint Live.

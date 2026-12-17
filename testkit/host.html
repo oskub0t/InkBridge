@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'none'; style-src 'self'">
+<meta name="referrer" content="no-referrer">
+<title>InkBridge test kit v2 - laptop</title>
+<link rel="stylesheet" href="style.css">
+<script src="vendor/jsQR.js"></script>
+<script type="module" src="host.js"></script>
+</head>
+<body>
+<div class="host">
+  <div class="side">
+    <h1>InkBridge test kit <span class="dim">v2 · laptop</span></h1>
+    <p class="dim">No server: this page cannot send anything to the internet (<code>connect-src 'none'</code>).
+      The iPad and this laptop connect directly on your network.</p>
+
+    <h2>1. Pair</h2>
+    <p><button id="start">Start pairing</button> <button id="link">Show iPad page link</button></p>
+    <ol class="dim small">
+      <li>On the iPad, open the test kit and tap <b>Scan laptop code</b>. Point it at the big code.</li>
+      <li>The iPad then shows its own code. Hold it up to this laptop's webcam.</li>
+    </ol>
+    <div id="pairmsg" class="dim">Not started.</div>
+    <video id="cam" class="cam" autoplay muted playsinline hidden></video>
+
+    <h2>2. Connection</h2>
+    <table class="kv">
+      <tr><td>State</td><td id="rtc">-</td></tr>
+      <tr><td>Path</td><td id="path">-</td></tr>
+      <tr><td>Ink received</td><td id="inkrx">-</td></tr>
+    </table>
+
+    <h2>3. Optional: screen preview to the iPad</h2>
+    <p><button id="share" disabled>Share a window or screen</button> <button id="clear">Clear ink</button></p>
+    <div id="cap" class="dim">Available once connected. Don't pick this browser window itself.</div>
+
+    <h2>Results</h2>
+    <p><button id="copy">Copy report</button> <span id="copied" class="dim"></span></p>
+    <textarea id="report" readonly></textarea>
+  </div>
+  <div class="stage" id="stage">
+    <div class="surface" id="surface">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="canvas"></canvas>
+      <div class="hint" id="hint">Ink drawn on the iPad appears here.</div>
+    </div>
+    <div class="qrbox" id="qrbox" hidden>
+      <canvas id="qr" class="qrcanvas"></canvas>
+      <div id="qrcap">Scan this with the iPad</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,50 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background: #111; color: #eee; }
+h1 { font-size: 18px; margin: 0 0 8px; }
+h2 { font-size: 15px; margin: 16px 0 6px; color: #9cf; }
+button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #555; background: #2a2a2a; color: #eee; cursor: pointer; }
+button:active { background: #444; }
+code, pre, textarea { font: 12px/1.4 ui-monospace, Consolas, monospace; }
+textarea { width: 100%; height: 220px; background: #000; color: #cfc; border: 1px solid #444; border-radius: 6px; padding: 8px; }
+.ok { color: #7d7; } .bad { color: #f77; } .warn { color: #fc6; } .dim { color: #999; }
+table.kv td { padding: 2px 10px 2px 0; vertical-align: top; }
+table.kv td:first-child { color: #aaa; white-space: nowrap; }
+
+/* Laptop page */
+.host { display: grid; grid-template-columns: 380px 1fr; height: 100%; }
+.side { padding: 16px; overflow: auto; border-right: 1px solid #333; }
+.qr { display: flex; gap: 12px; flex-wrap: wrap; }
+.qr figure { margin: 0; background: #fff; color: #000; padding: 8px; border-radius: 8px; text-align: center; font-size: 12px; }
+.qr img { display: block; width: 180px; height: 180px; }
+
+/* Shared stage: video (optional) with ink canvas exactly on top of it */
+.stage { position: relative; overflow: hidden; background: #000; }
+.surface { position: absolute; background: #1d1d1d; }
+.surface video, .surface canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.surface video { object-fit: fill; }
+
+/* iPad page */
+body.pad { overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pad .stage { position: fixed; inset: 0; touch-action: none; }
+.pad .bar { position: fixed; top: 8px; right: 8px; display: flex; gap: 6px; z-index: 5; }
+.pad .status { position: fixed; top: 8px; left: 8px; z-index: 5; padding: 6px 10px; background: #000a; border-radius: 8px; font-size: 13px; pointer-events: none; }
+.pad .panel { position: fixed; inset: 56px 8px auto auto; width: min(460px, 95vw); max-height: 85vh; overflow: auto; z-index: 6; background: #181818f0; border: 1px solid #444; border-radius: 10px; padding: 12px; display: none; }
+.pad .panel.open { display: block; }
+.hint { position: absolute; inset: 0; display: grid; place-items: center; color: #666; pointer-events: none; text-align: center; padding: 20px; }
+
+/* v2: QR pairing */
+.small { font-size: 13px; }
+.cam { width: 100%; border-radius: 8px; margin-top: 8px; transform: scaleX(-1); }
+.qrbox { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: #fff; color: #000; z-index: 3; }
+.qrcanvas { width: min(80vmin, 640px); height: min(80vmin, 640px); image-rendering: pixelated; }
+.pad .screen { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; background: #111; padding: 20px; text-align: center; }
+.pad .screen.white { background: #fff; }
+.pad .card { max-width: 520px; }
+.pad .fullcam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pad .caption { position: fixed; bottom: 24px; left: 0; right: 0; text-align: center; font-size: 17px; text-shadow: 0 1px 3px #000; }
+.pad .caption.dark { color: #000; text-shadow: none; }
+button.big { font-size: 20px; padding: 14px 28px; }
+.landing { max-width: 640px; margin: 40px auto; padding: 0 20px; }
+.landing a.btn { display: block; margin: 12px 0; padding: 18px; border: 1px solid #555; border-radius: 12px; color: #eee; text-decoration: none; background: #222; font-size: 18px; }
+a { color: #9cf; }
